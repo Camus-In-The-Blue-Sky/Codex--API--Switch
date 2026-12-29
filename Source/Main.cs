@@ -16,8 +16,8 @@ using Forms=System.Windows.Forms;
 
 [assembly:AssemblyTitle("AI Dev Switch")]
 [assembly:AssemblyDescription("Codex 本地供应商配置管理器")]
-[assembly:AssemblyVersion("2.0.1.0")]
-[assembly:AssemblyInformationalVersion("2.0.1-hub")]
+[assembly:AssemblyVersion("2.0.2.0")]
+[assembly:AssemblyInformationalVersion("2.0.2-hub")]
 
 namespace CodexSwitch {
 internal static class Program {
@@ -265,7 +265,7 @@ internal partial class Shell:Window {
         fields.Children.Add(Gap(new Border{Height=1,Background=B("Line")},0,17,0,15));
         fields.Children.Add(Pair(Txt("模型参数",16,"Ink",true),Txt("留空使用默认值",12,"Sub")));
         model=Field(p.Model);window=Field(p.Window==0?"":p.Window.ToString());
-        if(Google&&!adding)body.Children.Add(HubPanel());
+        if(Google&&!adding)body.Children.Add(HubPanel(p));
         selectedLevel=Google?0:Array.IndexOf(Profile.Levels,p.Effort);
         level=Btn("",LevelMenu);level.Height=39;level.Background=B("Field");level.Padding=new Thickness(10,0,10,0);LevelText();
         if(Google){

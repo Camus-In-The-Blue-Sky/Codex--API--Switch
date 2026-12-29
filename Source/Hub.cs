@@ -45,14 +45,19 @@ internal class ModelList {
 }
 internal partial class AntigravityAdapter {
     internal bool Hub,Models,Effort;
+    internal const string HubUnsupported="当前版本的 agy Hub 仅支持已登录的 Google 账号加载模型；Gemini API Key 和中转站配置不会进入网页模型列表。请使用终端模式。";
     internal static string HubArgs(Profile p,int port){
         p.Check();Validate(p);
         if(port<1||port>65535)throw new Notice("端口范围为 1–65535。");
-        return "--hub --hub-port "+port+" --settings \"{\\\"modelProvider\\\":\\\""+(p.Mode=="chat"?"":"gemini")+"\\\"}\"";
+        // agy 1.6.5 only populates the Hub catalog for a signed-in Google account.
+        // It ignores GEMINI_API_KEY, GOOGLE_GEMINI_BASE_URL and customModelsConfig here.
+        if(p.Mode!="chat")throw new Notice(HubUnsupported);
+        return "--hub --hub-port "+port+" --settings \"{\\\"modelProvider\\\":\\\"\\\"}\"";
     }
     internal ProcessStartInfo Redirect(Profile p,string dir,int port){
         if(!Session||!Publisher.Signed(Info.Cli,true))throw new Notice("请等待检测完成或检查 Google CLI 签名。");
         if(port==0?!Models:!Hub)throw new Notice("未检测到所需的 agy 功能，请使用终端。");
+        if(port>0&&p.Mode!="chat")throw new Notice(HubUnsupported);
         var env=Prepare(p,dir,false);
         var si=new ProcessStartInfo(Info.Cli,port==0?Arguments(p,true)+" models":HubArgs(p,port)){
             UseShellExecute=false,WorkingDirectory=dir,CreateNoWindow=true,RedirectStandardOutput=true,
@@ -215,16 +220,19 @@ internal partial class Shell {
         fields.Children.Add(Gap(Columns(Input("终端模型 ID",model),Columns(Input("推理等级",effort),Input("agy models",fetch)),1.2),0,10));
         fields.Children.Add(Gap(hint,0,6));
     }
-    internal UIElement HubPanel(){
+    internal UIElement HubPanel(Profile profile){
+        bool supported=profile.Mode=="chat";
         var input=new TextBox{Text=portText,MaxLength=5,Width=76};
         input.TextChanged+=delegate{portText=input.Text;};
-        var open=Btn(hub.Running?"重新打开":"启动 Hub",delegate{});
+        var open=Btn(supported?(hub.Running?"重新打开":"启动 Hub"):"仅支持 Google 账号",delegate{});
         var stop=Btn("停止",delegate{},"flat");
         var headline=Txt("浏览器 Hub",16,"Ink",true);
         Action refresh=delegate{
             headline.Text=hub.Running?"Hub  ·  "+hub.Owner+"  /  "+hub.Port:"浏览器 Hub";
-            input.IsEnabled=!hub.Running;stop.IsEnabled=hub.Running;
-            open.Content=hub.Ready?"重新打开":hub.Running?"启动中…":"启动 Hub";open.IsEnabled=!hub.Running||hub.Ready;
+            input.IsEnabled=supported&&!hub.Running;stop.IsEnabled=hub.Running;
+            if(supported){
+                open.Content=hub.Ready?"重新打开":hub.Running?"启动中…":"启动 Hub";open.IsEnabled=!hub.Running||hub.Ready;
+            }else{open.Content="仅支持 Google 账号";open.IsEnabled=false;}
         };
         stop.Click+=delegate{hub.Stop();refresh();Say("已停止由本工具启动的 Hub。");};
         open.Click+=async delegate{
@@ -233,7 +241,7 @@ internal partial class Shell {
                     if(dirty)throw new Notice("请先保存供应商配置。");
                     int port;if(!int.TryParse(portText,out port)||port<1||port>65535)throw new Notice("请输入 1–65535 之间的端口。");
                     var p=Active.Copy();
-                    if(p.Mode!="chat"&&MessageBox.Show(this,"Hub 仅接收 modelProvider 和本次进程的 API 环境变量，不继承终端的自定义模型列表与推理等级。\n\n无法确认实际路由和计费。若显示 Google 登录或账号额度，请勿提交请求，请改用终端。\n\n继续启动 Hub？","核对计费来源",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+                    if(p.Mode!="chat")throw new Notice(AntigravityAdapter.HubUnsupported);
                     var pending=hub.Start(agy.Redirect(p,cwd,port),port,p.Name);
                     refresh();Say("等待 agy 输出本地访问地址…");
                     await pending;
@@ -244,7 +252,7 @@ internal partial class Shell {
             finally{refresh();if(Page==0&&Google&&!open.IsLoaded&&!dirty)Draw();}
         };
         refresh();
-        var tip=Txt("模型请在网页选择。Hub 不接受 --effort，实际计费未验证。",12,"Sub");tip.TextWrapping=TextWrapping.Wrap;
+        var tip=Txt(supported?"仅 Google 账号模式可在网页加载模型；Hub 不接受 --effort，实际计费未验证。":AntigravityAdapter.HubUnsupported,12,"Sub");tip.TextWrapping=TextWrapping.Wrap;
         return Gap(Box(Col(Pair(headline,Row(Txt("端口",13,"Sub"),Gap(input,8,0,10),open,stop)),Gap(tip,0,7)),"Card",14),0,0,0,12);
     }
 }

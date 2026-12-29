@@ -175,9 +175,11 @@ internal static class Tests {
         Assert(candidates.Choices("gemini-4-neon").SequenceEqual(new[]{"","low","high"})&&candidates.Choices("demo-unit").Length==1,"dynamic variant effort choices");
         var option=relay.Copy();option.Model="gemini-4-neon";option.Effort="high";
         Assert(AntigravityAdapter.Arguments(option).EndsWith("--model gemini-4-neon --effort high"),"terminal model and effort flags");
-        var hubargs=AntigravityAdapter.HubArgs(option,4411);
-        Assert(hubargs.StartsWith("--hub --hub-port 4411 ")&&!hubargs.Contains("--effort")&&!hubargs.Contains("customModels")&&!hubargs.Contains("--no-server")&&hubargs.Contains("gemini"),"Hub compatible flags only");
-        Block(delegate{AntigravityAdapter.HubArgs(option,70000);},"reject out of range hub port");
+        var hubargs=AntigravityAdapter.HubArgs(user,4411);
+        Assert(hubargs=="--hub --hub-port 4411 --settings \"{\\\"modelProvider\\\":\\\"\\\"}\"","Google account Hub flags only");
+        Block(delegate{AntigravityAdapter.HubArgs(option,4411);},"reject relay Hub before launch");
+        Block(delegate{AntigravityAdapter.HubArgs(gapi,4411);},"reject API-key Hub before launch");
+        Block(delegate{AntigravityAdapter.HubArgs(user,70000);},"reject out of range hub port");
         var fixture="http://localhost:4411/#t="+Guid.NewGuid().ToString("N");
         Assert(HubSession.Extract("Open "+fixture+" ",4411)==fixture&&HubSession.Extract(fixture,4410)==null&&HubSession.Extract(fixture.Replace("localhost","example.invalid"),4411)==null,"loopback URL parser and wrong endpoint rejection");
         Block(delegate{gs.Save(api,"");},"reject wrong adapter");
@@ -211,7 +213,13 @@ internal static class Tests {
                 FreeConsole();
                 var socket=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0);socket.Start();
                 int hubPort=((System.Net.IPEndPoint)socket.LocalEndpoint).Port;socket.Stop();
-                check.Arguments=AntigravityAdapter.HubArgs(relay,hubPort);
+                // Only the signed-in Google account path supports Hub model discovery.
+                var he=ga.Prepare(user,root,false);
+                check.EnvironmentVariables.Clear();
+                foreach(var v in he)check.EnvironmentVariables[v.Key]=v.Value;
+                foreach(string k in new[]{"USERPROFILE","APPDATA","LOCALAPPDATA","HOME"})check.EnvironmentVariables[k]=probe;
+                check.EnvironmentVariables["HTTPS_PROXY"]="http://127.0.0.1:1";
+                check.Arguments=AntigravityAdapter.HubArgs(user,hubPort);
                 var h=new HubSession();
                 try{
                     h.Start(check,hubPort,"test").GetAwaiter().GetResult();

@@ -1,80 +1,23 @@
-PASS 1 process CODEX_HOME overrides original home
-PASS 2 Aizex safe import
-PASS 3 distinct homes
-PASS 4 no auth import
-PASS 5 official account only
-PASS 6 missing relay credential
-PASS 7 official endpoint pin
-PASS 8 reject unsafe URL
-PASS 9 reject unsafe URL
-PASS 10 reject unsafe URL
-PASS 11 reject unsafe URL
-PASS 12 reject unsafe URL
-PASS 13 TOML injection
-PASS 14 DPAPI round trip
-PASS 15 reject silent key reuse after endpoint change
-PASS 16 DPAPI entropy binding
-PASS 17 relay environment allowlist
-PASS 18 official environments
-PASS 19 relay login blocked
-PASS 20 unexpected auth file
-PASS 21 project overlay
-PASS 22 extra relay
-PASS 23 non-destructive relay removal
-PASS 24 restore relay
-PASS 25 selection rollback
-PASS 26 model and credential version rollback
-PASS 27 reopen encrypted catalog
-PASS 28 external change blocked
-PASS 29 retain project trust
-PASS 30 preserve first-run CLI tables across relaunch and edits
-PASS 31 encrypted pre-write TOML
-PASS 32 reject injected provider after CLI tables
-PASS 33 journal replay
-PASS 34 atomic replacement cleanup
-PASS 35 no plaintext fixtures in vault, TOML or snapshots
-PASS 36 original config untouched
-PASS 37 signed local CLI capability probe
-PASS 38 fresh account home remains signed out
-PASS 39 Codex features list chat
-PASS 40 Codex features list api
-PASS 41 Codex features list relay
-PASS 42 Codex features list relay
-PASS 43 unsigned CLI rejected
-PASS 44 two native children with separate environments
-PASS 45 WPF light.png
-PASS 46 WPF dark.png
-PASS 47 WPF chat.png
-PASS 48 refresh auth file indicator after returning
-PASS 49 refresh indicator after sign-out
-PASS 50 WPF system.png
-PASS 51 WPF history.png
-PASS 52 Google account clean environment
-PASS 53 per-session default Google account
-PASS 54 Gemini API official endpoint
-PASS 55 multiple Gemini providers
-PASS 56 relay endpoint and key isolation
-PASS 57 session-only models without secrets
-PASS 58 dynamic variant effort choices
-PASS 59 terminal model and effort flags
-PASS 60 Hub compatible flags only
-PASS 61 reject out of range hub port
-PASS 62 loopback URL parser and wrong endpoint rejection
-PASS 63 reject wrong adapter
-PASS 64 reject relay login
-PASS 65 reject OpenAI chat protocol
-PASS 66 hide unsupported Gemini context
-PASS 67 reject model URI
-PASS 68 shared settings unchanged
-PASS 69 shared custom model conflict
-PASS 70 Gemini rollback and persistence
-PASS 71 Gemini storage plaintext check
-PASS 72 signed agy session capabilities
-PASS 73 Hub models effort flags present
-PASS 74 real agy models reads simulated session overlay
-PASS 75 real hidden Hub supplied a local authenticated URL
-PASS 76 one-use local handoff without Hub fragment on browser command line
-PASS 77 Hub stop
-PASS 78 WPF gemini.png
-PASS 79 WPF dashboard.png
-TOTAL 79
+AI Dev Switch 2.0.2 Hub hotfix - validation record
+
+[PASS] build - release AIDevSwitch.exe compiled from Source (2.0.2.0 / 2.0.2-hub)
+[PASS] build - build/Tests.exe compiled from updated Source/Tests.cs
+[PASS] real agy 1.6.5 isolated CLI - models command authenticated with GEMINI_API_KEY and listed simulated custom model Probe Demo
+[PASS] real agy 1.6.5 isolated Hub - HTTPS relay environment and session customModelsConfig launched, but GetUserStatus returned empty userStatus and model catalog omitted Probe Demo
+[PASS] release assembly - Google account HubArgs returns compatible --hub/--hub-port/--settings arguments
+[PASS] release assembly - relay HubArgs rejected with terminal guidance
+[PASS] release assembly - API-key HubArgs rejected with terminal guidance
+[PASS] release assembly - out-of-range Hub port rejected
+[PASS] release assembly - relay Redirect rejected before process creation
+[PASS] WPF offscreen - relay shows disabled "仅支持 Google 账号" button and terminal guidance
+[PASS] WPF offscreen - Google account shows enabled "启动 Hub" button
+
+[NOT COMPLETED] full regression executable in this harness
+Reason: the existing Store.Atomic test hits UnauthorizedAccessException at File.Replace
+under this session's restrictive filesystem ACL, before the updated Gemini/Hub cases.
+This is an environment limitation, not a reported pass. Run from a normal local terminal:
+  .\Source\build.ps1 -Test -OutDir .\build
+  $env:AI_SWITCH_HUB_TEST="1"
+  .\build\Tests.exe | Out-Host
+
+Historical 2.0.1 result: TOTAL 79 passed (its Hub checks covered launch and browser handoff only).
