@@ -1,0 +1,18 @@
+param([switch]$Test,[string]$OutDir=(Split-Path -Parent $PSScriptRoot))
+$ErrorActionPreference="Stop"
+$fx=Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319'
+$compiler=Join-Path $fx 'csc.exe'
+New-Item -Force -ItemType Directory -Path $OutDir | Out-Null
+$OutDir=(Resolve-Path -LiteralPath $OutDir).ProviderPath
+$opts=@('/nologo','/platform:x64','/optimize+','/codepage:65001','/utf8output','/warn:4','/r:System.dll','/r:System.Core.dll','/r:System.Security.dll','/r:System.Web.Extensions.dll','/r:System.Drawing.dll','/r:System.Windows.Forms.dll','/r:System.Xaml.dll')
+foreach($assembly in 'PresentationFramework','PresentationCore','WindowsBase'){$opts+="/r:$fx\WPF\$assembly.dll"}
+Push-Location $PSScriptRoot
+try {
+    $common=@('Store.cs','Launcher.cs','Main.cs','/resource:Theme.xaml,Theme.xaml','/win32icon:Switch.ico','/win32manifest:Switch.manifest')
+    if($Test){
+        & $compiler @opts /target:exe /main:CodexSwitch.Tests "/out:$OutDir\Tests.exe" @common Tests.cs
+    }else{
+        & $compiler @opts /target:winexe /main:CodexSwitch.Program "/out:$OutDir\CodexSwitch.exe" @common
+    }
+    if($LASTEXITCODE -ne 0){throw "Compilation failed"}
+}finally{Pop-Location}

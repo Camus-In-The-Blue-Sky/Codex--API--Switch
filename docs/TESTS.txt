@@ -1,0 +1,52 @@
+PASS 1 process CODEX_HOME overrides original home
+PASS 2 Aizex safe import
+PASS 3 distinct homes
+PASS 4 no auth import
+PASS 5 official account only
+PASS 6 missing relay credential
+PASS 7 official endpoint pin
+PASS 8 reject unsafe URL
+PASS 9 reject unsafe URL
+PASS 10 reject unsafe URL
+PASS 11 reject unsafe URL
+PASS 12 reject unsafe URL
+PASS 13 TOML injection
+PASS 14 DPAPI round trip
+PASS 15 reject silent key reuse after endpoint change
+PASS 16 DPAPI entropy binding
+PASS 17 relay environment allowlist
+PASS 18 official environments
+PASS 19 relay login blocked
+PASS 20 unexpected auth file
+PASS 21 project overlay
+PASS 22 extra relay
+PASS 23 non-destructive relay removal
+PASS 24 restore relay
+PASS 25 selection rollback
+PASS 26 model and credential version rollback
+PASS 27 reopen encrypted catalog
+PASS 28 external change blocked
+PASS 29 retain project trust
+PASS 30 preserve first-run CLI tables across relaunch and edits
+PASS 31 encrypted pre-write TOML
+PASS 32 reject injected provider after CLI tables
+PASS 33 journal replay
+PASS 34 atomic replacement cleanup
+PASS 35 no plaintext fixtures in vault, TOML or snapshots
+PASS 36 original config untouched
+PASS 37 signed local CLI capability probe
+PASS 38 fresh account home remains signed out
+PASS 39 Codex features list chat
+PASS 40 Codex features list api
+PASS 41 Codex features list relay
+PASS 42 Codex features list relay
+PASS 43 unsigned CLI rejected
+PASS 44 two native children with separate environments
+PASS 45 WPF light.png
+PASS 46 WPF dark.png
+PASS 47 WPF chat.png
+PASS 48 refresh auth file indicator after returning
+PASS 49 refresh indicator after sign-out
+PASS 50 WPF system.png
+PASS 51 WPF history.png
+TOTAL 51
