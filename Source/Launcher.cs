@@ -32,7 +32,7 @@ internal static class Platform {
             var output=proc.StandardOutput.ReadToEndAsync();
             var error=proc.StandardError.ReadToEndAsync();
             if(!proc.WaitForExit(12000)){proc.Kill();throw new Notice("本地检查超时。");}
-            code=proc.ExitCode;error.Wait();return output.Result;
+            code=proc.ExitCode;error.Wait();return args=="--help"?output.Result+"\n"+error.Result:output.Result;
         }
     }
     internal static SortedDictionary<string,string> Clean(string home){
@@ -112,7 +112,8 @@ internal static class Publisher {
     struct Trust {internal uint size;internal IntPtr policy,client;internal uint ui,revoke,choice;internal IntPtr file;internal uint action;internal IntPtr state,url;internal uint flags,context;internal IntPtr settings;}
     [DllImport("wintrust.dll",ExactSpelling=true)]
     static extern int WinVerifyTrust(IntPtr window,ref Guid action,ref Trust trust);
-    internal static bool OpenAI(string path){
+    internal static bool OpenAI(string path){return Signed(path,false);}
+    internal static bool Signed(string path,bool google){
         try{
             var f=new FileTrust{size=(uint)Marshal.SizeOf(typeof(FileTrust)),path=path};
             IntPtr ptr=Marshal.AllocHGlobal((int)f.size);
@@ -123,6 +124,7 @@ internal static class Publisher {
                 if(WinVerifyTrust(new IntPtr(-1),ref id,ref t)!=0)return false;
                 using(var cert=new X509Certificate2(X509Certificate.CreateFromSignedFile(path))){
                     string n=cert.GetNameInfo(X509NameType.SimpleName,false);
+                    if(google)return n=="Google LLC";
                     return n=="OpenAI OpCo, LLC"||n=="OpenAI, L.L.C."||n=="OpenAI, LLC";
                 }
             }finally{Marshal.DestroyStructure(ptr,typeof(FileTrust));Marshal.FreeHGlobal(ptr);}
@@ -150,11 +152,12 @@ internal static class Launch {
         var vars=Prepare(store,p,dir,login);
         return ConsoleWindow(c.Cli,login?"login":c.Strict?"--strict-config":"",dir,vars,"Codex · "+p.Name);
     }
-    internal static int ConsoleWindow(string cli,string args,string cwd,SortedDictionary<string,string> vars,string title){
+    internal static int ConsoleWindow(string cli,string args,string cwd,SortedDictionary<string,string> vars,string title,bool hidden=false){
         string block=String.Join("\0",vars.Select(x=>x.Key+"="+x.Value))+"\0\0";
         var ptr=Marshal.StringToHGlobalUni(block);
         try{
             var si=new Startup{cb=Marshal.SizeOf(typeof(Startup)),title=title};Handles h;
+            if(hidden){si.flags=1;si.show=0;}
             if(!CreateProcess(cli,new StringBuilder("\""+cli+"\" "+args),IntPtr.Zero,IntPtr.Zero,false,0x410,ptr,cwd,ref si,out h))
                 throw new Notice("无法创建控制台窗口。Windows 错误码 "+Marshal.GetLastWin32Error());
             CloseHandle(h.process);CloseHandle(h.thread);return (int)h.pid;

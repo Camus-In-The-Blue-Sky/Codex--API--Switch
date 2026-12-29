@@ -12,6 +12,9 @@ namespace CodexSwitch {
 internal class Notice : Exception { public Notice(string s):base(s){} }
 public class Profile {
     public string Id, Mode, Name, Url, Model, Effort, Secret;
+    public bool Gemini;
+    public string Note="";
+    public const string Google="https://generativelanguage.googleapis.com";
     public long Window;
     public Profile() { Id=Guid.NewGuid().ToString("N"); Url=Model=Effort=Secret=""; }
     public Profile Copy(){return (Profile)MemberwiseClone();}
@@ -35,15 +38,18 @@ public class Profile {
            !(Mode=="chat"||Mode=="api"||Mode=="relay"))throw new Notice("配置标识无效。");
         if(Name==null||!Regex.IsMatch(Name,@"\A[\p{L}\p{Nd} _().·-]{1,32}\z")||Name.Trim()==""||Suspicious(Name))
             throw new Notice("名称请使用 1–32 个中英文字符、数字、空格或短横线。");
-        if(Mode=="chat"?(Url!=""||Secret!=""):Mode=="api"?Url!=Official:!ValidUrl(Url))
+        if(Mode=="chat"?(Url!=""||Secret!=""):Mode=="api"?Url!=(Gemini?Google:Official):!ValidUrl(Url))
             throw new Notice("请填写 HTTPS 接口根地址，可带端口和路径，不含密码、参数或片段。");
         if(Model==null||!Regex.IsMatch(Model,@"\A(?:[A-Za-z0-9][a-zA-Z0-9_.:/-]{0,119})?\z")||Suspicious(Model))
             throw new Notice("模型标识仅支持英文字母、数字和 . _ - / :，也可留空。");
-        if(!Levels.Contains(Effort)||Window<0||Window>2147483647)
+        if(Note==null||Note.Length>160||Suspicious(Note)||Regex.IsMatch(Note,@"[\r\n]"))throw new Notice("请检查备注，勿包含敏感信息。");
+        if(Gemini)AntigravityAdapter.Validate(this);
+        if((Gemini?(!ModelList.Order.Contains(Effort)||(Effort!=""&&Model=="")):!Levels.Contains(Effort))||Window<0||Window>2147483647)
             throw new Notice("请检查推理强度及上下文窗口，留空使用默认值。");
     }
     public string Toml(){
         Check();
+        if(Gemini)throw new Notice("Antigravity 不使用 Codex 配置。");
         var b=new StringBuilder();
         b.AppendLine("# Managed by Codex Switch");
         b.AppendLine("project_root_markers = []");
@@ -151,7 +157,9 @@ internal class Store {
         var c=Json.Deserialize<Catalog>(Utf.GetString(Reveal(File.ReadAllBytes(path),"catalog")));
         c.Check();return c;
     }
-    internal Store(string root, MachineConfig orig){
+    internal readonly bool Gemini;
+    internal Store(string root, MachineConfig orig,bool google=false){
+        Gemini=google;
         Root=Path.GetFullPath(root);
         string from=Path.GetFullPath(orig.Home).TrimEnd('\\')+"\\",dest=Root.TrimEnd('\\')+"\\";
         if(from.StartsWith(dest,StringComparison.OrdinalIgnoreCase)||dest.StartsWith(from,StringComparison.OrdinalIgnoreCase))
@@ -159,19 +167,23 @@ internal class Store {
         Make(Root);Make(Path.Combine(root,"homes"));Make(Path.Combine(root,"vault"));Make(Snapshots);
         if(File.Exists(Journal)){var pending=Read(Journal);Apply(pending,File.Exists(Index)?Read(Index):null);}
         if(File.Exists(Index))Data=Read(Index);
-        else Commit(orig.Seed());
+        else Commit(Gemini?AntigravityAdapter.Seed():orig.Seed());
+        if(Data.Items.Any(x=>x.Gemini!=Gemini))throw new Notice("客户端目录不匹配。");
     }
     internal Catalog Clone(){return Json.Deserialize<Catalog>(Json.Serialize(Data));}
-    static string Purpose(Profile p){return p.Id+"|"+p.Mode+"|"+p.Url+"|"+p.Secret;}
+    static string Purpose(Profile p){return (p.Gemini?"agy|":"")+p.Id+"|"+p.Mode+"|"+p.Url+"|"+p.Secret;}
     internal bool HasKey(Profile p){return p.Secret!=""&&File.Exists(KeyPath(p));}
     internal string GetKey(Profile p){
-        p.Check();
+        p.Check();if(p.Gemini!=Gemini)throw new Notice("密钥与客户端不匹配。");
         if(!HasKey(p))throw new Notice("请先为此供应商单独保存 API Key。");
         Guard(KeyPath(p));
         var b=Reveal(File.ReadAllBytes(KeyPath(p)),Purpose(p));
         try{return Utf.GetString(b);}finally{Array.Clear(b,0,b.Length);}
     }
     internal void Save(Profile p,string input){
+        if(p.Gemini!=Gemini)throw new Notice("请为对应客户端单独添加供应商。");
+        if(p.Mode=="relay"&&(input.StartsWith("AIza")||input.StartsWith("sk-proj-")||input.StartsWith("sk-svcacct-")))
+            throw new Notice("疑似官方密钥，禁止保存到中转站。");
         p.Check();
         var c=Clone();int at=c.Items.FindIndex(x=>x.Id==p.Id);
         if(at>=0){
@@ -183,7 +195,7 @@ internal class Store {
         }else{p.Secret="";c.Items.Add(p);c.Active=p.Id;}
         c.Check();
         if(input!=""){
-            if(p.Mode=="chat"||!Regex.IsMatch(input,@"\A[!-~]{1,4096}\z")||p.Url.Contains(input)||p.Name.Contains(input)||p.Model.Contains(input))
+            if(p.Mode=="chat"||!Regex.IsMatch(input,@"\A[!-~]{1,4096}\z")||p.Url.Contains(input)||p.Name.Contains(input)||p.Model.Contains(input)||p.Note.Contains(input))
                 throw new Notice("密钥格式异常，或其他字段包含密钥。请检查输入。");
             p.Secret=Guid.NewGuid().ToString("N");
             byte[] bytes=Utf.GetBytes(input);
@@ -231,8 +243,9 @@ internal class Store {
     }
     void Commit(Catalog c){
         c.Check();
+        if(c.Items.Any(x=>x.Gemini!=Gemini))throw new Notice("快照所属客户端不符。");
         if(File.Exists(Journal))throw new Notice("上次写入未完成，请重启管理器以继续恢复。");
-        foreach(var p in c.Items){
+        if(!Gemini)foreach(var p in c.Items){
             var old=Data==null?null:Data.Items.FirstOrDefault(x=>x.Id==p.Id);
             if(old==null||old.Toml()!=p.Toml())Verify(old??p,null);
         }
@@ -243,7 +256,8 @@ internal class Store {
         Atomic(Journal,Encode(c));Apply(c,Data);
     }
     void Apply(Catalog next,Catalog old){
-        foreach(var p in next.Items){
+        if(next.Items.Any(x=>x.Gemini!=Gemini))throw new Notice("待恢复数据所属客户端不符。");
+        if(!Gemini)foreach(var p in next.Items){
             var prior=old==null?null:old.Items.FirstOrDefault(x=>x.Id==p.Id);
             if(prior!=null&&prior.Toml()==p.Toml()&&File.Exists(Config(p)))continue;
             string tail=Verify(p,prior);
@@ -259,6 +273,8 @@ internal class Store {
     }
     internal void CheckLaunch(Profile p){
         if(File.Exists(Journal))throw new Notice("上次写入未完成，请重启管理器。");
+        if(p.Gemini!=Gemini)throw new Notice("客户端不匹配。");
+        if(Gemini){p.Check();return;}
         Verify(p,null);
         if(!File.Exists(Config(p)))throw new Notice("托管配置缺失，请重新保存。");
         string auth=Path.Combine(Home(p),"auth.json");Guard(auth);

@@ -12,6 +12,7 @@ using System.Threading;
 
 namespace CodexSwitch{
 internal static class Tests {
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]static extern bool FreeConsole();
     static int count;
     static void Assert(bool ok,string name){
         if(!ok)throw new Exception("Test failed: "+name);
@@ -21,10 +22,10 @@ internal static class Tests {
         try{a();}catch(Notice){Assert(true,label);return;}
         Assert(false,label);
     }
-    static void Render(Shell s,string path){
+    static void Render(Shell s,string path,double scale=1){
         var surface=(FrameworkElement)s.Content;
         surface.Measure(new Size(1048,742));surface.Arrange(new Rect(0,0,1048,742));surface.UpdateLayout();
-        var bmp=new RenderTargetBitmap(1048,742,96,96,PixelFormats.Pbgra32);bmp.Render(surface);
+        var bmp=new RenderTargetBitmap((int)(1048*scale),(int)(742*scale),96*scale,96*scale,PixelFormats.Pbgra32);bmp.Render(surface);
         PngBitmapEncoder save=new PngBitmapEncoder();save.Frames.Add(BitmapFrame.Create(bmp));
         using(var w=File.Create(path))save.Save(w);
         Assert(new FileInfo(path).Length>8000,"WPF "+Path.GetFileName(path));
@@ -150,6 +151,89 @@ internal static class Tests {
         Assert(ui.RefreshLoginIndicator().Contains("待登录"),"refresh indicator after sign-out");
         ui.Page=1;ui.Draw();Render(ui,Path.Combine(root,"system.png"));
         ui.Page=2;ui.Draw();Render(ui,Path.Combine(root,"history.png"));
+        var ga=ui.agy;var gs=ga.Store;
+        ga.Settings=Path.Combine(root,"sample.json");File.WriteAllText(ga.Settings,"{\"modelProvider\":\"gemini\"}");
+        string shared=File.ReadAllText(ga.Settings);
+        var user=gs.Data.Items[0];var gapi=gs.Data.Items[1].Copy();
+        Environment.SetEnvironmentVariable("GOOGLE_GEMINI_BASE_URL","https://other.invalid");
+        Environment.SetEnvironmentVariable("GEMINI_API_KEY",second);
+        var ge=ga.Prepare(user,root,false);
+        Assert(!ge.ContainsKey("GEMINI_API_KEY")&&!ge.ContainsKey("GOOGLE_GEMINI_BASE_URL")&&!ge.ContainsKey("CODEX_HOME")&&!ge.ContainsKey("OPENAI_API_KEY"),"Google account clean environment");
+        Assert(AntigravityAdapter.Arguments(user).Contains("modelProvider\\\":\\\"\\\""),"per-session default Google account");
+        gs.Save(gapi,second);ge=ga.Prepare(gapi,root,false);
+        Assert(ge["GEMINI_API_KEY"]==second&&!ge.ContainsKey("GOOGLE_GEMINI_BASE_URL"),"Gemini API official endpoint");
+        var relay=new Profile{Gemini=true,Name="示例中转站",Mode="relay",Url="https://relay.example.invalid",Model="demo-unit",Note="演示配置"};
+        gs.Save(relay,fake);
+        var extra=new Profile{Gemini=true,Name="备用中转站",Mode="relay",Url="https://second.invalid"};
+        gs.Save(extra,"");gs.Select(relay.Id);
+        Assert(gs.Data.Items.Count==4&&gs.Data.Active==relay.Id,"multiple Gemini providers");
+        ge=ga.Prepare(relay,root,false);
+        Assert(ge["GOOGLE_GEMINI_BASE_URL"]==relay.Url&&ge["GEMINI_API_KEY"]==fake&&!ge.Values.Contains(second),"relay endpoint and key isolation");
+        var agArgs=AntigravityAdapter.Arguments(relay);
+        Assert(agArgs.Contains("--no-server")&&agArgs.Contains("customModelsConfig")&&!agArgs.Contains(fake),"session-only models without secrets");
+        var candidates=ModelList.Parse("Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-neon-low\tGemini 4 Neon (Low)\r\ndemo-unit\tDemo");
+        Assert(candidates.Choices("gemini-4-neon").SequenceEqual(new[]{"","low","high"})&&candidates.Choices("demo-unit").Length==1,"dynamic variant effort choices");
+        var option=relay.Copy();option.Model="gemini-4-neon";option.Effort="high";
+        Assert(AntigravityAdapter.Arguments(option).EndsWith("--model gemini-4-neon --effort high"),"terminal model and effort flags");
+        var hubargs=AntigravityAdapter.HubArgs(option,4411);
+        Assert(hubargs.StartsWith("--hub --hub-port 4411 ")&&!hubargs.Contains("--effort")&&!hubargs.Contains("customModels")&&!hubargs.Contains("--no-server")&&hubargs.Contains("gemini"),"Hub compatible flags only");
+        Block(delegate{AntigravityAdapter.HubArgs(option,70000);},"reject out of range hub port");
+        var fixture="http://localhost:4411/#t="+Guid.NewGuid().ToString("N");
+        Assert(HubSession.Extract("Open "+fixture+" ",4411)==fixture&&HubSession.Extract(fixture,4410)==null&&HubSession.Extract(fixture.Replace("localhost","example.invalid"),4411)==null,"loopback URL parser and wrong endpoint rejection");
+        Block(delegate{gs.Save(api,"");},"reject wrong adapter");
+        Block(delegate{ga.Prepare(relay,root,true);},"reject relay login");
+        var bad=relay.Copy();bad.Url+="/v1/chat/completions";Block(bad.Check,"reject OpenAI chat protocol");
+        bad=relay.Copy();bad.Window=123;Block(bad.Check,"hide unsupported Gemini context");
+        bad=relay.Copy();bad.Model="https://other.invalid";Block(bad.Check,"reject model URI");
+        Assert(File.ReadAllText(ga.Settings)==shared,"shared settings unchanged");
+        File.WriteAllText(ga.Settings,"{\"customModelsConfig\":{}}");Block(delegate{ga.Prepare(gapi,root,false);},"shared custom model conflict");
+        File.WriteAllText(ga.Settings,shared);
+        gs.Select(user.Id);gs.Undo(gs.Backups().First());
+        var restart=new Store(gs.Root,machine,true);
+        Assert(restart.Data.Active==relay.Id&&restart.GetKey(restart.Data.Items[2])==fake,"Gemini rollback and persistence");
+        Assert(Directory.GetFiles(gs.Root,"*",SearchOption.AllDirectories).All(f=>!Encoding.UTF8.GetString(File.ReadAllBytes(f)).Contains(fake)),"Gemini storage plaintext check");
+        ga.Detect(probe);
+        if(ga.Info.Cli!=""){
+            Assert(ga.Session&&ga.Model&&ga.Info.Login,"signed agy session capabilities");
+            Assert(ga.Hub&&ga.Effort&&ga.Models,"Hub models effort flags present");
+            var check=new ProcessStartInfo(ga.Info.Cli,agArgs+" models"){WorkingDirectory=probe,UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true,CreateNoWindow=true};
+            check.EnvironmentVariables.Clear();
+            foreach(var v in ge)check.EnvironmentVariables[v.Key]=v.Value;
+            foreach(string k in new[]{"USERPROFILE","APPDATA","LOCALAPPDATA","HOME"})check.EnvironmentVariables[k]=probe;
+            check.EnvironmentVariables["HTTPS_PROXY"]="http://127.0.0.1:1";
+            using(var proc=Process.Start(check)){
+                var output=proc.StandardOutput.ReadToEndAsync();var error=proc.StandardError.ReadToEndAsync();
+                if(!proc.WaitForExit(15000)){proc.Kill();throw new Exception("agy model check timeout");}
+                Assert(proc.ExitCode==0&&(output.Result+error.Result).Contains("demo-unit"),"real agy models reads simulated session overlay");
+            }
+            if(Environment.GetEnvironmentVariable("AI_SWITCH_HUB_TEST")=="1"){
+                if(!Console.IsOutputRedirected)throw new Exception("Pipe test output before running the hidden Hub test");
+                FreeConsole();
+                var socket=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0);socket.Start();
+                int hubPort=((System.Net.IPEndPoint)socket.LocalEndpoint).Port;socket.Stop();
+                check.Arguments=AntigravityAdapter.HubArgs(relay,hubPort);
+                var h=new HubSession();
+                try{
+                    h.Start(check,hubPort,"test").GetAwaiter().GetResult();
+                    Assert(h.Ready,"real hidden Hub supplied a local authenticated URL");
+                    System.Threading.Tasks.Task<bool> checkOpen=null;
+                    h.Open(delegate(string safeUrl){
+                        checkOpen=System.Threading.Tasks.Task.Run(delegate{
+                            if(safeUrl.Contains("#")||safeUrl.Contains("?"))return false;
+                            var req=(System.Net.HttpWebRequest)System.Net.WebRequest.Create(safeUrl);
+                            req.Proxy=null;req.AllowAutoRedirect=false;req.Timeout=5000;
+                            using(var res=(System.Net.HttpWebResponse)req.GetResponse()){
+                                return (int)res.StatusCode==302&&HubSession.Extract(res.Headers["Location"],hubPort)!=null;
+                            }
+                        });
+                    }).GetAwaiter().GetResult();
+                    Assert(checkOpen.Result,"one-use local handoff without Hub fragment on browser command line");
+                }finally{h.Stop();}
+                Assert(!h.Running,"Hub stop");
+            }
+        }else Console.WriteLine("SKIP signed agy unavailable");
+        ui.Switch(true);Render(ui,Path.Combine(root,"gemini.png"),1.25);
+        store.SetTheme(false);ui.Page=3;ui.Draw();Render(ui,Path.Combine(root,"dashboard.png"),1.5);
         ui.Close();app.Shutdown();
     }
 }

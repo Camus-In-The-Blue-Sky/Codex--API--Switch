@@ -49,4 +49,32 @@ PASS 48 refresh auth file indicator after returning
 PASS 49 refresh indicator after sign-out
 PASS 50 WPF system.png
 PASS 51 WPF history.png
-TOTAL 51
+PASS 52 Google account clean environment
+PASS 53 per-session default Google account
+PASS 54 Gemini API official endpoint
+PASS 55 multiple Gemini providers
+PASS 56 relay endpoint and key isolation
+PASS 57 session-only models without secrets
+PASS 58 dynamic variant effort choices
+PASS 59 terminal model and effort flags
+PASS 60 Hub compatible flags only
+PASS 61 reject out of range hub port
+PASS 62 loopback URL parser and wrong endpoint rejection
+PASS 63 reject wrong adapter
+PASS 64 reject relay login
+PASS 65 reject OpenAI chat protocol
+PASS 66 hide unsupported Gemini context
+PASS 67 reject model URI
+PASS 68 shared settings unchanged
+PASS 69 shared custom model conflict
+PASS 70 Gemini rollback and persistence
+PASS 71 Gemini storage plaintext check
+PASS 72 signed agy session capabilities
+PASS 73 Hub models effort flags present
+PASS 74 real agy models reads simulated session overlay
+PASS 75 real hidden Hub supplied a local authenticated URL
+PASS 76 one-use local handoff without Hub fragment on browser command line
+PASS 77 Hub stop
+PASS 78 WPF gemini.png
+PASS 79 WPF dashboard.png
+TOTAL 79
