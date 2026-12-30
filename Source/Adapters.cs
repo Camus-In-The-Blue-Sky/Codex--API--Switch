@@ -37,13 +37,20 @@ internal static class MarketplaceCache {
             if(state==CacheState.Busy)return;
             string stale=full+".stale-"+DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")+"-"+Guid.NewGuid().ToString("N").Substring(0,6);
             Directory.Move(full,stale);
-            Directory.CreateDirectory(full);
+            try{Directory.CreateDirectory(full);}
+            catch{try{Directory.Move(stale,full);}catch{}throw;}
             recovery="原 Antigravity 插件缓存不可写，已隔离旧目录；CLI 将重新获取官方市场目录。";
             try{Directory.Delete(stale,true);}catch{/* An open stale handle is harmless; the fresh cache is already usable. */}
         }catch(Notice){throw;}
         catch(Exception){
             throw new Notice("无法准备 Antigravity 插件缓存，请关闭其他占用缓存的 agy 进程并检查目录权限："+full);
         }
+    }
+    internal static bool TryEnsure(string root,out string recovery,out string error){
+        recovery="";error="";
+        try{Ensure(root,out recovery);return true;}
+        catch(Notice notice){error=notice.Message;return false;}
+        catch(Exception){error="无法准备 Antigravity 插件缓存："+root;return false;}
     }
     enum CacheState {Ready,Busy,Unusable}
     static CacheState Check(string root){
@@ -64,6 +71,33 @@ internal static class MarketplaceCache {
             }
         }
         return CacheState.Busy;
+    }
+}
+internal static class AntigravityPrivateProfile {
+    // API-key/relay sessions do not need Google OAuth state. If the shared profile
+    // is not writable by this process, give agy a private, writable data root instead
+    // of letting its marketplace cache failure prevent the CLI from starting.
+    internal static string Create(Store store){
+        var candidates=new List<string>();
+        try{candidates.Add(Path.Combine(store.Root,"runtime","gemini-home"));}catch{}
+        try{candidates.Add(Path.Combine(Path.GetTempPath(),"CodexSwitch","Antigravity2","gemini-home"));}catch{}
+        foreach(string candidate in candidates.Distinct(StringComparer.OrdinalIgnoreCase)){
+            try{
+                string full=Path.GetFullPath(candidate).TrimEnd('\\');
+                foreach(string dir in new[]{full,Path.Combine(full,"appdata"),Path.Combine(full,"local"),Path.Combine(full,"temp")})Directory.CreateDirectory(dir);
+                string probe=Path.Combine(full,".aids-write-"+Guid.NewGuid().ToString("N")+".tmp");
+                using(var stream=new FileStream(probe,FileMode.CreateNew,FileAccess.Write,FileShare.None,1,FileOptions.DeleteOnClose)){stream.WriteByte(0);}
+                return full;
+            }catch{}
+        }
+        throw new Notice("共享 Antigravity 插件缓存不可写，并且无法创建独立的 API 运行目录。请检查当前进程对应用数据目录或临时目录的写入权限。");
+    }
+    internal static void Apply(SortedDictionary<string,string> env,string home){
+        string root=Path.GetPathRoot(home).TrimEnd('\\');
+        env["USERPROFILE"]=home;env["HOME"]=home;
+        env["HOMEDRIVE"]=root;env["HOMEPATH"]=home.Substring(root.Length);
+        env["APPDATA"]=Path.Combine(home,"appdata");env["LOCALAPPDATA"]=Path.Combine(home,"local");
+        env["TEMP"]=Path.Combine(home,"temp");env["TMP"]=env["TEMP"];
     }
 }
 internal abstract class ClientAdapter {
@@ -160,10 +194,18 @@ internal partial class AntigravityAdapter:ClientAdapter {
         if(login&&p.Mode!="chat")throw new Notice("仅 Google 账号可登录。");
         if(!Directory.Exists(dir))throw new Notice("请选择有效工作目录。");
         InspectSettings(Settings,p.Mode=="chat");
-        CacheRecovery="";MarketplaceCache.Ensure(CacheRoot,out CacheRecovery);
+        string key=p.Mode=="chat"?null:Store.GetKey(p);
+        CacheRecovery="";
         var env=Platform.Clean("");env.Remove("CODEX_HOME");
+        string cacheNote,reason;
+        if(MarketplaceCache.TryEnsure(CacheRoot,out cacheNote,out reason))CacheRecovery=cacheNote;
+        else if(p.Mode=="chat")throw new Notice(reason);
+        else{
+            AntigravityPrivateProfile.Apply(env,AntigravityPrivateProfile.Create(Store));
+            CacheRecovery="共享插件缓存不可用，已切换到独立运行目录；当前 API Key / 中转站配置继续使用终端，不读写共享会话。";
+        }
         if(p.Mode!="chat"){
-            env["GEMINI_API_KEY"]=Store.GetKey(p);
+            env["GEMINI_API_KEY"]=key;
             if(p.Mode=="relay")env["GOOGLE_GEMINI_BASE_URL"]=p.Url.TrimEnd('/');
         }
         return env;

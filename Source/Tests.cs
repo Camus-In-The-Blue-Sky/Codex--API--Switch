@@ -183,6 +183,12 @@ internal static class Tests {
             ga.Prepare(relay,root,false);
             Assert(File.Exists(market)&&ga.CacheRecovery=="","busy marketplace cache left for its owner");
         }
+        string usableCache=ga.CacheRoot,occupied=Path.Combine(root,"occupied-cache-path");File.WriteAllText(occupied,"occupied");
+        ga.CacheRoot=Path.Combine(occupied,"marketplaces");
+        var privateEnv=ga.Prepare(relay,root,false);string privateHome=privateEnv["USERPROFILE"];privateEnv["HTTPS_PROXY"]="http://127.0.0.1:1";
+        Assert(privateHome==Path.Combine(ga.Store.Root,"runtime","gemini-home")&&privateEnv["HOME"]==privateHome&&privateEnv["LOCALAPPDATA"]==Path.Combine(privateHome,"local")&&privateEnv["TEMP"]==Path.Combine(privateHome,"temp")&&privateEnv["GEMINI_API_KEY"]==fake&&privateEnv["GOOGLE_GEMINI_BASE_URL"]==relay.Url&&ga.CacheRecovery.Contains("独立运行目录"),"relay uses writable private profile when shared cache is unavailable");
+        Block(delegate{ga.Prepare(user,root,false);},"official account reports unavailable shared marketplace cache");
+        ga.CacheRoot=usableCache;
         var agArgs=AntigravityAdapter.Arguments(relay);
         Assert(agArgs.Contains("--no-server")&&agArgs.Contains("customModelsConfig")&&!agArgs.Contains(fake),"session-only models without secrets");
         var candidates=ModelList.Parse("Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-neon-low\tGemini 4 Neon (Low)\r\ndemo-unit\tDemo");
@@ -221,6 +227,14 @@ internal static class Tests {
                 var output=proc.StandardOutput.ReadToEndAsync();var error=proc.StandardError.ReadToEndAsync();
                 if(!proc.WaitForExit(15000)){proc.Kill();throw new Exception("agy model check timeout");}
                 Assert(proc.ExitCode==0&&(output.Result+error.Result).Contains("demo-unit"),"real agy models reads simulated session overlay");
+            }
+            var isolated=new ProcessStartInfo(ga.Info.Cli,agArgs+" models"){WorkingDirectory=probe,UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true,CreateNoWindow=true};
+            isolated.EnvironmentVariables.Clear();
+            foreach(var v in privateEnv)isolated.EnvironmentVariables[v.Key]=v.Value;
+            using(var proc=Process.Start(isolated)){
+                var output=proc.StandardOutput.ReadToEndAsync();var error=proc.StandardError.ReadToEndAsync();
+                if(!proc.WaitForExit(15000)){proc.Kill();throw new Exception("agy isolated model check timeout");}
+                Assert(proc.ExitCode==0&&(output.Result+error.Result).Contains("demo-unit")&&Directory.Exists(Path.Combine(privateHome,".gemini","antigravity-cli")),"real agy models works in private fallback profile");
             }
             if(Environment.GetEnvironmentVariable("AI_SWITCH_HUB_TEST")=="1"){
                 if(!Console.IsOutputRedirected)throw new Exception("Pipe test output before running the hidden Hub test");

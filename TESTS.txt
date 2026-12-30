@@ -58,29 +58,32 @@ PASS 57 relay endpoint and key isolation
 PASS 58 read-only marketplace cache self-heals
 PASS 59 healthy marketplace cache left untouched
 PASS 60 busy marketplace cache left for its owner
-PASS 61 session-only models without secrets
-PASS 62 dynamic variant effort choices
-PASS 63 terminal model and effort flags
-PASS 64 Google account Hub flags only
-PASS 65 reject relay Hub before launch
-PASS 66 reject API-key Hub before launch
-PASS 67 reject out of range hub port
-PASS 68 loopback URL parser and wrong endpoint rejection
-PASS 69 reject wrong adapter
-PASS 70 reject relay login
-PASS 71 reject OpenAI chat protocol
-PASS 72 hide unsupported Gemini context
-PASS 73 reject model URI
-PASS 74 shared settings unchanged
-PASS 75 shared custom model conflict
-PASS 76 Gemini rollback and persistence
-PASS 77 Gemini storage plaintext check
-PASS 78 signed agy session capabilities
-PASS 79 Hub models effort flags present
-PASS 80 real agy models reads simulated session overlay
-PASS 81 real hidden Hub supplied a local authenticated URL
-PASS 82 one-use local handoff without Hub fragment on browser command line
-PASS 83 Hub stop
-PASS 84 WPF gemini.png
-PASS 85 WPF dashboard.png
-TOTAL 85
+PASS 61 relay uses writable private profile when shared cache is unavailable
+PASS 62 official account reports unavailable shared marketplace cache
+PASS 63 session-only models without secrets
+PASS 64 dynamic variant effort choices
+PASS 65 terminal model and effort flags
+PASS 66 Google account Hub flags only
+PASS 67 reject relay Hub before launch
+PASS 68 reject API-key Hub before launch
+PASS 69 reject out of range hub port
+PASS 70 loopback URL parser and wrong endpoint rejection
+PASS 71 reject wrong adapter
+PASS 72 reject relay login
+PASS 73 reject OpenAI chat protocol
+PASS 74 hide unsupported Gemini context
+PASS 75 reject model URI
+PASS 76 shared settings unchanged
+PASS 77 shared custom model conflict
+PASS 78 Gemini rollback and persistence
+PASS 79 Gemini storage plaintext check
+PASS 80 signed agy session capabilities
+PASS 81 Hub models effort flags present
+PASS 82 real agy models reads simulated session overlay
+PASS 83 real agy models works in private fallback profile
+PASS 84 real hidden Hub supplied a local authenticated URL
+PASS 85 one-use local handoff without Hub fragment on browser command line
+PASS 86 Hub stop
+PASS 87 WPF gemini.png
+PASS 88 WPF dashboard.png
+TOTAL 88
