@@ -16,8 +16,8 @@ using Forms=System.Windows.Forms;
 
 [assembly:AssemblyTitle("AI Dev Switch")]
 [assembly:AssemblyDescription("Codex 本地供应商配置管理器")]
-[assembly:AssemblyVersion("2.0.2.0")]
-[assembly:AssemblyInformationalVersion("2.0.2-hub")]
+[assembly:AssemblyVersion("2.0.3.0")]
+[assembly:AssemblyInformationalVersion("2.0.3-hub-cache")]
 
 namespace CodexSwitch {
 internal static class Program {
@@ -333,7 +333,8 @@ internal partial class Shell:Window {
     void Start(bool login){
         if(dirty||adding)throw new Notice("请先保存当前编辑，再启动。");
         var p=Active;int id=Client.Start(cwd,login);
-        Say(login?"已打开官方登录窗口，按提示完成授权后再启动。":"已创建 "+p.Name+" 的 CLI 窗口  ·  PID "+id+"。再次点击可并行启动。");
+        string recovery=Google?agy.CacheRecovery:"";
+        Say((recovery==""?"":recovery+" ")+(login?"已打开官方登录窗口，按提示完成授权后再启动。":"已创建 "+p.Name+" 的 CLI 窗口  ·  PID "+id+"。再次点击可并行启动。"));
     }
     void Detail(StackPanel parent,string label,string text){
         var value=Txt(text,14);value.TextWrapping=TextWrapping.Wrap;value.ToolTip=text;

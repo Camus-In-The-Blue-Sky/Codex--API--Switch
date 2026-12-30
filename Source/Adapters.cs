@@ -6,6 +6,66 @@ using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 
 namespace CodexSwitch {
+internal static class MarketplaceCache {
+    // agy owns this cache and can rebuild it from its signed-in marketplace source.
+    // Recover only when the existing directory cannot be used for a real write.
+    internal static void Ensure(string root,out string recovery){
+        recovery="";
+        if(String.IsNullOrWhiteSpace(root))throw new Notice("未找到 Antigravity 插件缓存目录。");
+        string full=Path.GetFullPath(root).TrimEnd('\\');
+        bool existed=Directory.Exists(full);
+        try{
+            if(File.Exists(full))throw new Notice("Antigravity 插件缓存路径被文件占用，请先处理："+full);
+            if(!existed){
+                Directory.CreateDirectory(full);
+                return;
+            }
+            if((File.GetAttributes(full)&FileAttributes.ReparsePoint)!=0)
+                throw new Notice("Antigravity 插件缓存目录是重解析点，已停止自动修复。请检查："+full);
+            bool readOnly=false;
+            foreach(string file in Directory.EnumerateFiles(full,"*",SearchOption.AllDirectories)){
+                var attributes=File.GetAttributes(file);
+                if((attributes&FileAttributes.ReparsePoint)!=0)
+                    throw new Notice("Antigravity 插件缓存中包含链接，已停止自动修复。请检查："+file);
+                if((attributes&FileAttributes.ReadOnly)!=0){File.SetAttributes(file,attributes&~FileAttributes.ReadOnly);readOnly=true;}
+            }
+            var state=Check(full);
+            if(state==CacheState.Ready){
+                if(readOnly)recovery="已清除 Antigravity 插件缓存的只读属性，保留原缓存。";
+                return;
+            }
+            if(state==CacheState.Busy)return;
+            string stale=full+".stale-"+DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")+"-"+Guid.NewGuid().ToString("N").Substring(0,6);
+            Directory.Move(full,stale);
+            Directory.CreateDirectory(full);
+            recovery="原 Antigravity 插件缓存不可写，已隔离旧目录；CLI 将重新获取官方市场目录。";
+            try{Directory.Delete(stale,true);}catch{/* An open stale handle is harmless; the fresh cache is already usable. */}
+        }catch(Notice){throw;}
+        catch(Exception){
+            throw new Notice("无法准备 Antigravity 插件缓存，请关闭其他占用缓存的 agy 进程并检查目录权限："+full);
+        }
+    }
+    enum CacheState {Ready,Busy,Unusable}
+    static CacheState Check(string root){
+        for(int attempt=0;attempt<3;attempt++){
+            try{
+                foreach(string file in Directory.EnumerateFiles(root,"*",SearchOption.AllDirectories)){
+                    using(var stream=new FileStream(file,FileMode.Open,FileAccess.ReadWrite,FileShare.ReadWrite|FileShare.Delete)){stream.ReadByte();}
+                }
+                string probe=Path.Combine(root,".aids-cache-health-"+Guid.NewGuid().ToString("N")+".tmp");
+                using(var stream=new FileStream(probe,FileMode.CreateNew,FileAccess.Write,FileShare.None,1,FileOptions.DeleteOnClose)){stream.WriteByte(0);}
+                return CacheState.Ready;
+            }catch(UnauthorizedAccessException){return CacheState.Unusable;}
+            catch(IOException error){
+                int code=error.HResult&0xffff;
+                if(code!=32&&code!=33)return CacheState.Unusable;
+                if(attempt==2)return CacheState.Busy;
+                System.Threading.Thread.Sleep(100);
+            }
+        }
+        return CacheState.Busy;
+    }
+}
 internal abstract class ClientAdapter {
     internal Store Store;
     internal Installation Info=new Installation();
@@ -22,6 +82,8 @@ internal class CodexAdapter:ClientAdapter {
 }
 internal partial class AntigravityAdapter:ClientAdapter {
     internal string Settings=Path.Combine(Platform.User,@".gemini\antigravity-cli\settings.json");
+    internal string CacheRoot=Path.Combine(Platform.User,@".gemini\antigravity-cli\cache\marketplaces");
+    internal string CacheRecovery="";
     internal bool Session,Model;
     internal AntigravityAdapter(Store s){Store=s;}
     internal static Catalog Seed(){
@@ -98,6 +160,7 @@ internal partial class AntigravityAdapter:ClientAdapter {
         if(login&&p.Mode!="chat")throw new Notice("仅 Google 账号可登录。");
         if(!Directory.Exists(dir))throw new Notice("请选择有效工作目录。");
         InspectSettings(Settings,p.Mode=="chat");
+        CacheRecovery="";MarketplaceCache.Ensure(CacheRoot,out CacheRecovery);
         var env=Platform.Clean("");env.Remove("CODEX_HOME");
         if(p.Mode!="chat"){
             env["GEMINI_API_KEY"]=Store.GetKey(p);

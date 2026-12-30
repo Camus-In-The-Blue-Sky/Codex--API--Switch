@@ -153,12 +153,14 @@ internal static class Tests {
         ui.Page=2;ui.Draw();Render(ui,Path.Combine(root,"history.png"));
         var ga=ui.agy;var gs=ga.Store;
         ga.Settings=Path.Combine(root,"sample.json");File.WriteAllText(ga.Settings,"{\"modelProvider\":\"gemini\"}");
+        ga.CacheRoot=Path.Combine(root,"marketplaces");
         string shared=File.ReadAllText(ga.Settings);
         var user=gs.Data.Items[0];var gapi=gs.Data.Items[1].Copy();
         Environment.SetEnvironmentVariable("GOOGLE_GEMINI_BASE_URL","https://other.invalid");
         Environment.SetEnvironmentVariable("GEMINI_API_KEY",second);
         var ge=ga.Prepare(user,root,false);
         Assert(!ge.ContainsKey("GEMINI_API_KEY")&&!ge.ContainsKey("GOOGLE_GEMINI_BASE_URL")&&!ge.ContainsKey("CODEX_HOME")&&!ge.ContainsKey("OPENAI_API_KEY"),"Google account clean environment");
+        Assert(Directory.Exists(ga.CacheRoot)&&ga.CacheRecovery=="","missing marketplace cache directory created");
         Assert(AntigravityAdapter.Arguments(user).Contains("modelProvider\\\":\\\"\\\""),"per-session default Google account");
         gs.Save(gapi,second);ge=ga.Prepare(gapi,root,false);
         Assert(ge["GEMINI_API_KEY"]==second&&!ge.ContainsKey("GOOGLE_GEMINI_BASE_URL"),"Gemini API official endpoint");
@@ -169,6 +171,18 @@ internal static class Tests {
         Assert(gs.Data.Items.Count==4&&gs.Data.Active==relay.Id,"multiple Gemini providers");
         ge=ga.Prepare(relay,root,false);
         Assert(ge["GOOGLE_GEMINI_BASE_URL"]==relay.Url&&ge["GEMINI_API_KEY"]==fake&&!ge.Values.Contains(second),"relay endpoint and key isolation");
+        string marketDir=Path.Combine(ga.CacheRoot,"antigravity-plugins-official");Directory.CreateDirectory(marketDir);
+        string market=Path.Combine(marketDir,"marketplace.json");File.WriteAllText(market,"{}");
+        File.SetAttributes(market,File.GetAttributes(market)|FileAttributes.ReadOnly);
+        ga.Prepare(relay,root,false);
+        Assert(File.Exists(market)&&(File.GetAttributes(market)&FileAttributes.ReadOnly)==0&&ga.CacheRecovery.Contains("只读"),"read-only marketplace cache self-heals");
+        DateTime cachedAt=File.GetLastWriteTimeUtc(market);
+        ga.Prepare(relay,root,false);
+        Assert(File.GetLastWriteTimeUtc(market)==cachedAt&&ga.CacheRecovery=="","healthy marketplace cache left untouched");
+        using(var busy=new FileStream(market,FileMode.Open,FileAccess.ReadWrite,FileShare.None)){
+            ga.Prepare(relay,root,false);
+            Assert(File.Exists(market)&&ga.CacheRecovery=="","busy marketplace cache left for its owner");
+        }
         var agArgs=AntigravityAdapter.Arguments(relay);
         Assert(agArgs.Contains("--no-server")&&agArgs.Contains("customModelsConfig")&&!agArgs.Contains(fake),"session-only models without secrets");
         var candidates=ModelList.Parse("Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-neon-low\tGemini 4 Neon (Low)\r\ndemo-unit\tDemo");
