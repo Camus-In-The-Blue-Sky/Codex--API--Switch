@@ -16,8 +16,8 @@ using Forms=System.Windows.Forms;
 
 [assembly:AssemblyTitle("AI Dev Switch")]
 [assembly:AssemblyDescription("Codex 本地供应商配置管理器")]
-[assembly:AssemblyVersion("2.0.4.0")]
-[assembly:AssemblyInformationalVersion("2.0.4-hub-cache")]
+[assembly:AssemblyVersion("2.0.5.0")]
+[assembly:AssemblyInformationalVersion("2.0.5-restricted-write")]
 
 namespace CodexSwitch {
 internal static class Program {
@@ -29,7 +29,9 @@ internal static class Program {
                 var app=new Application();
                 string origin;string dir=Platform.Original(out origin);
                 var orig=MachineConfig.Inspect(dir);
-                var store=new Store(Path.Combine(Platform.Local,"CodexSwitch"),orig);
+                bool portable;
+                string root=Platform.DataRoot(Path.Combine(Platform.Local,"CodexSwitch"),Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"AIDevSwitchData"),out portable);
+                var store=new Store(root,orig);
                 var ui=new Shell(store,orig,origin,true);
                 app.Run(ui);
             }catch(Exception e){MessageBox.Show(e is Notice?e.Message:"无法打开本地数据。请检查目录权限、当前 Windows 账号及文件完整性。未重置数据。","AI Dev Switch",MessageBoxButton.OK,MessageBoxImage.Warning);}

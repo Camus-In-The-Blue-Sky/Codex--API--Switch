@@ -1,0 +1,11 @@
+# Runtime user data in restricted/portable fallback mode (contains encrypted vault index)
+AIDevSwitchData/
+AIDevSwitchData.migrating-*/
+
+# Build and test artifacts
+build/
+_debug/
+run-*/
+*.tmp
+*.pdb
+debug.log

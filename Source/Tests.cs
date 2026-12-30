@@ -45,6 +45,8 @@ internal static class Tests {
     static void Run(){
         string root=Path.Combine(Environment.CurrentDirectory,"run-"+Guid.NewGuid().ToString("N").Substring(0,10));
         Directory.CreateDirectory(root);Console.WriteLine(Path.GetFileName(root));
+        string portableTarget=Path.Combine(root,"portable-data"),blockedRoot=Path.Combine(root,"not-a-directory");File.WriteAllText(blockedRoot,"occupied");bool usedPortable;
+        Assert(Platform.DataRoot(blockedRoot,portableTarget,out usedPortable)==portableTarget&&usedPortable&&Directory.Exists(portableTarget),"unwritable data root falls back to portable directory");
         var source=Path.Combine(root,"original");Directory.CreateDirectory(source);
         string fake=Guid.NewGuid().ToString("N"),second=Guid.NewGuid().ToString("N");
         string original="model_provider = \"aizex\"\nmodel = \"sample-model\"\nmodel_context_window = 1000000\nmodel_reasoning_effort = \"high\"\n[model_providers.aizex]\nbase_url = \"https://relay.example.invalid/v1\"\n[model_providers.aizex.auth]\ncommand = \"never\"\nargs = [\""+fake+"\"]\n[mcp_servers.sample]\ncommand=\"never\"\n";

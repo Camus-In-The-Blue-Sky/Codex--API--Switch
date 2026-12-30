@@ -55,6 +55,46 @@ internal static class Platform {
             }
         }
     }
+    internal static string DataRoot(string standard,string portable,out bool usingPortable){
+        usingPortable=false;
+        if(File.Exists(Path.Combine(portable,"catalog.dat"))){usingPortable=true;return portable;}
+        if(CanWrite(standard))return standard;
+        if(File.Exists(Path.Combine(standard,"catalog.dat"))){
+            string staging=portable+".migrating-"+Guid.NewGuid().ToString("N").Substring(0,8);
+            try{
+                CopyData(standard,staging);
+                if(Directory.Exists(portable))throw new IOException("portable data already exists");
+                Directory.Move(staging,portable);
+            }catch{
+                try{if(Directory.Exists(staging))Directory.Delete(staging,true);}catch{}
+                if(!File.Exists(Path.Combine(portable,"catalog.dat")))
+                    throw new Notice("当前启动环境不能写入用户数据目录，也无法迁移到可写的便携数据目录。请把程序放到可写文件夹，或退出受限环境后重试。");
+            }
+            usingPortable=true;return portable;
+        }
+        Directory.CreateDirectory(portable);usingPortable=true;return portable;
+    }
+    static bool CanWrite(string dir){
+        try{
+            Directory.CreateDirectory(dir);
+            string probe=Path.Combine(dir,".aids-write-"+Guid.NewGuid().ToString("N")+".tmp");
+            using(var f=new FileStream(probe,FileMode.CreateNew,FileAccess.Write,FileShare.None,1,FileOptions.DeleteOnClose)){f.WriteByte(0);}
+            return true;
+        }catch{return false;}
+    }
+    static void CopyData(string from,string to){
+        Store.Guard(from);Directory.CreateDirectory(to);Store.Guard(to);
+        foreach(string file in Directory.GetFiles(from)){
+            File.Copy(file,Path.Combine(to,Path.GetFileName(file)),true);
+        }
+        foreach(string child in Directory.GetDirectories(from)){
+            Store.Guard(child);
+            FileAttributes attributes;
+            try{attributes=File.GetAttributes(child);}catch{continue;}
+            if((attributes&FileAttributes.ReparsePoint)!=0)continue;
+            CopyData(child,Path.Combine(to,Path.GetFileName(child)));
+        }
+    }
 }
 internal class Installation {
     internal string Cli="",Desktop="",Version="未检测到",Extension="未检测到官方扩展",Flags="";

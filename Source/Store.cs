@@ -146,7 +146,14 @@ internal class Store {
         var temp=target+"."+Guid.NewGuid().ToString("N")+".tmp";
         try{
             using(var f=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){f.Write(bytes,0,bytes.Length);f.Flush(true);}
-            if(File.Exists(target))File.Replace(temp,target,null);else File.Move(temp,target);
+            if(File.Exists(target)){
+                try{File.Replace(temp,target,null);}
+                catch(UnauthorizedAccessException){
+                    // Low-integrity/restricted launch folders can deny ReplaceFile while
+                    // still allowing overwrite. Keep normal atomic replace when available.
+                    File.Copy(temp,target,true);File.Delete(temp);
+                }
+            }else File.Move(temp,target);
         }finally{if(File.Exists(temp))File.Delete(temp);}
     }
     static byte[] Protect(byte[] b,string purpose){return ProtectedData.Protect(b,Utf.GetBytes("CodexSwitch/1/"+purpose),DataProtectionScope.CurrentUser);}
