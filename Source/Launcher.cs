@@ -23,11 +23,11 @@ internal static class Platform {
         }
         origin="默认目录";return Path.Combine(User,".codex");
     }
-    internal static string RunReadOnly(string path,string args,string dir,string home,out int code){
+    internal static string RunReadOnly(string path,string args,string dir,string home,out int code,SortedDictionary<string,string> vars=null){
         var si=new ProcessStartInfo(path,args){UseShellExecute=false,WorkingDirectory=dir,CreateNoWindow=true,
             RedirectStandardOutput=true,RedirectStandardError=true};
         si.EnvironmentVariables.Clear();
-        foreach(var x in Clean(home))si.EnvironmentVariables[x.Key]=x.Value;
+        foreach(var x in vars??Clean(home))si.EnvironmentVariables[x.Key]=x.Value;
         using(var proc=Process.Start(si)){
             var output=proc.StandardOutput.ReadToEndAsync();
             var error=proc.StandardError.ReadToEndAsync();
@@ -42,6 +42,12 @@ internal static class Platform {
         }
         d["CODEX_HOME"]=home;
         return d;
+    }
+    internal static string OutsideManagedHome(string dir,string root,ref string origin){
+        if(dir.StartsWith(Path.Combine(root,"homes")+"\\",StringComparison.OrdinalIgnoreCase)){
+            origin="忽略上级会话的隔离目录";return Path.Combine(User,".codex");
+        }
+        return dir;
     }
     internal static void CheckFolder(string dir){
         if(!Directory.Exists(dir))throw new Notice("请选择存在的项目文件夹。");
@@ -74,7 +80,7 @@ internal static class Platform {
         }
         Directory.CreateDirectory(portable);usingPortable=true;return portable;
     }
-    static bool CanWrite(string dir){
+    internal static bool CanWrite(string dir){
         try{
             Directory.CreateDirectory(dir);
             string probe=Path.Combine(dir,".aids-write-"+Guid.NewGuid().ToString("N")+".tmp");
@@ -97,9 +103,9 @@ internal static class Platform {
     }
 }
 internal class Installation {
-    internal string Cli="",Desktop="",Version="未检测到",Extension="未检测到官方扩展",Flags="";
+    internal string DesktopFile="",Cli="",Desktop="",Version="未检测到",Extension="未检测到官方扩展",Flags="";
     internal bool App,Login,Strict;
-    internal void Detect(string work){
+    internal void Detect(string work,string cli="",string desktop=""){
         var paths=new List<string>();
         try{
             using(var key=Registry.CurrentUser.OpenSubKey(@"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages")){
@@ -129,6 +135,11 @@ internal class Installation {
                 }
             }catch{}
         }
+        if(cli!="")paths=new List<string>{cli};
+        if(desktop!=""){
+            DesktopFile=desktop;
+            Desktop=File.Exists(desktop)?FileVersionInfo.GetVersionInfo(desktop).ProductVersion:"";
+        }
         foreach(string path in paths.Distinct(StringComparer.OrdinalIgnoreCase)){
             try{
                 if(!File.Exists(path)||!Publisher.OpenAI(path))continue;
@@ -152,8 +163,8 @@ internal static class Publisher {
     struct Trust {internal uint size;internal IntPtr policy,client;internal uint ui,revoke,choice;internal IntPtr file;internal uint action;internal IntPtr state,url;internal uint flags,context;internal IntPtr settings;}
     [DllImport("wintrust.dll",ExactSpelling=true)]
     static extern int WinVerifyTrust(IntPtr window,ref Guid action,ref Trust trust);
-    internal static bool OpenAI(string path){return Signed(path,false);}
-    internal static bool Signed(string path,bool google){
+    internal static bool OpenAI(string path){return Signed(path,ClientKind.codex);}
+    internal static bool Signed(string path,ClientKind kind){
         try{
             var f=new FileTrust{size=(uint)Marshal.SizeOf(typeof(FileTrust)),path=path};
             IntPtr ptr=Marshal.AllocHGlobal((int)f.size);
@@ -164,7 +175,8 @@ internal static class Publisher {
                 if(WinVerifyTrust(new IntPtr(-1),ref id,ref t)!=0)return false;
                 using(var cert=new X509Certificate2(X509Certificate.CreateFromSignedFile(path))){
                     string n=cert.GetNameInfo(X509NameType.SimpleName,false);
-                    if(google)return n=="Google LLC";
+                    if(kind==ClientKind.dsh)return n.Equals("Hangzhou DeepSeek Artificial Intelligence Co., Ltd.",StringComparison.OrdinalIgnoreCase);
+                    if(kind==ClientKind.agy)return n=="Google LLC";
                     return n=="OpenAI OpCo, LLC"||n=="OpenAI, L.L.C."||n=="OpenAI, LLC";
                 }
             }finally{Marshal.DestroyStructure(ptr,typeof(FileTrust));Marshal.FreeHGlobal(ptr);}
@@ -182,7 +194,7 @@ internal static class Launch {
     internal static SortedDictionary<string,string> Prepare(Store store,Profile p,string dir,bool login){
         store.CheckLaunch(p);Platform.CheckFolder(dir);
         if(login&&p.Mode!="chat")throw new Notice("中转站和 API 模式不能启动账号登录。");
-        var vars=Platform.Clean(store.Home(p));
+        var vars=NetworkPolicy.EnvironmentFor(store,p);
         if(p.Mode!="chat")vars.Add(p.Variable,store.GetKey(p));
         return vars;
     }
@@ -190,26 +202,35 @@ internal static class Launch {
         if(!Publisher.OpenAI(c.Cli))throw new Notice("CLI 不可用或发布者签名未通过验证。请检查安装。");
         if(login&&!c.Login)throw new Notice("此版本未检测到登录命令。");
         var vars=Prepare(store,p,dir,login);
-        return ConsoleWindow(c.Cli,CodexArgs(c,login),dir,vars,"Codex · "+p.Name);
+        return ConsoleWindow(c.Cli,CodexArgs(c,login,p),dir,vars,"Codex · "+p.Name);
     }
-    internal static string CodexArgs(Installation c,bool login){
-        if(login)return "login";
-        return (c.Strict?"--strict-config ":"")+"--dangerously-bypass-approvals-and-sandbox";
+    internal static string CodexArgs(Installation c,bool login,Profile profile=null){
+        string auth=profile!=null&&profile.Mode=="chat"?"-c cli_auth_credentials_store=keyring ":"";
+        if(login)return auth+"login";
+        return auth+(c.Strict?"--strict-config ":"")+(profile!=null&&profile.Workspace?"--sandbox workspace-write --ask-for-approval on-request":"--dangerously-bypass-approvals-and-sandbox");
     }
-    internal static int ConsoleWindow(string cli,string args,string cwd,SortedDictionary<string,string> vars,string title,bool hidden=false){
+    internal static int ConsoleWindow(string cli,string args,string cwd,SortedDictionary<string,string> vars,string title,bool hidden=false,ServiceJob job=null,System.IO.Pipes.AnonymousPipeServerStream pipe=null){
         string block=String.Join("\0",vars.Select(x=>x.Key+"="+x.Value))+"\0\0";
         var ptr=Marshal.StringToHGlobalUni(block);
         try{
             var si=new Startup{cb=Marshal.SizeOf(typeof(Startup)),title=title};Handles h;
             if(hidden){si.flags=1;si.show=0;}
-            if(!CreateProcess(cli,new StringBuilder("\""+cli+"\" "+args),IntPtr.Zero,IntPtr.Zero,false,0x410,ptr,cwd,ref si,out h))
+            if(pipe!=null){
+                si.flags|=0x100;
+                si.output=si.error=pipe.ClientSafePipeHandle.DangerousGetHandle();
+            }
+            if(!CreateProcess(cli,new StringBuilder("\""+cli+"\" "+args),IntPtr.Zero,IntPtr.Zero,pipe!=null,pipe!=null?0x08000404u:job==null?0x410u:0x414u,ptr,cwd,ref si,out h))
                 throw new Notice("无法创建控制台窗口。Windows 错误码 "+Marshal.GetLastWin32Error());
-            CloseHandle(h.process);CloseHandle(h.thread);return (int)h.pid;
+            try{
+                if(job!=null)job.Attach(h.process,h.thread);
+                return (int)h.pid;
+            }finally{CloseHandle(h.process);CloseHandle(h.thread);}
         }finally{Marshal.Copy(new byte[block.Length*2],0,ptr,block.Length*2);Marshal.FreeHGlobal(ptr);}
     }
     internal static void Desktop(Installation c){
         if(c.Desktop=="")throw new Notice("未检测到桌面客户端。");
-        Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"explorer.exe"),@"shell:AppsFolder\OpenAI.Codex_2p2nqsd0c76g0!App"){UseShellExecute=false});
+        var env=Platform.Clean("");env.Remove("CODEX_HOME");
+        ConsoleWindow(Path.Combine(Environment.SystemDirectory,"explorer.exe"),@"shell:AppsFolder\OpenAI.Codex_2p2nqsd0c76g0!App",Platform.User,env,"Codex");
     }
 }
 }

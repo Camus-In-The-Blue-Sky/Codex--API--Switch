@@ -12,14 +12,28 @@ namespace CodexSwitch {
 internal class Notice : Exception { public Notice(string s):base(s){} }
 public class Profile {
     public string Id, Mode, Name, Url, Model, Effort, Secret;
-    public bool Gemini;
+    public bool Gemini; // 2.0 JSON mirror, retained for older readers
+    public string Client, Proxy="", ProxyUrl="", Provider="", Protocol="openai-completions";
+    public bool Workspace;
+    [ScriptIgnore] internal ClientKind Agent {
+        get{
+            if(String.IsNullOrEmpty(Client))return Gemini?ClientKind.agy:ClientKind.codex;
+            switch(Client){
+                case "agy":return ClientKind.agy;
+                case "dsh":return ClientKind.dsh;
+                case "codex":return ClientKind.codex;
+                default:throw new Notice("无法识别客户端。");
+            }
+        }
+        set{Client=value.ToString();Gemini=value==ClientKind.agy;}
+    }
     public string Note="";
     public const string Google="https://generativelanguage.googleapis.com";
     public long Window;
     public Profile() { Id=Guid.NewGuid().ToString("N"); Url=Model=Effort=Secret=""; }
     public Profile Copy(){return (Profile)MemberwiseClone();}
     public string Kind {get{return Mode=="chat"?"官方账号":Mode=="api"?"官方 API":"中转站";}}
-    public string Variable {get{return "CSW_KEY_"+Id.ToUpperInvariant();}}
+    public string Variable {get{return (Agent==ClientKind.dsh?(Mode=="api"?"DEEPSEEK_API_KEY":"CSW_DSH_KEY_"+Id.ToUpperInvariant()):"CSW_KEY_"+Id.ToUpperInvariant());}}
     public const string Official="https://api.openai.com/v1";
     public static readonly string[] Levels={"","none","minimal","low","medium","high","xhigh"};
     public static bool ValidId(string id){return id!=null && Regex.IsMatch(id,@"\A[a-f0-9]{32}\z");}
@@ -34,26 +48,32 @@ public class Profile {
             Uri.TryCreate(url,UriKind.Absolute,out u) && u.Port>0 && !u.IsLoopback && u.Host.Length>0;
     }
     public void Check(){
+        Client=Agent.ToString();Gemini=Agent==ClientKind.agy;
+        NetworkPolicy.Validate(Proxy,ProxyUrl,true);
         if(!ValidId(Id)||Secret==null||(Secret!=""&&!ValidId(Secret))||
            !(Mode=="chat"||Mode=="api"||Mode=="relay"))throw new Notice("配置标识无效。");
         if(Name==null||!Regex.IsMatch(Name,@"\A[\p{L}\p{Nd} _().·-]{1,32}\z")||Name.Trim()==""||Suspicious(Name))
             throw new Notice("名称请使用 1–32 个中英文字符、数字、空格或短横线。");
-        if(Mode=="chat"?(Url!=""||Secret!=""):Mode=="api"?Url!=(Gemini?Google:Official):!ValidUrl(Url))
+        if(Mode=="chat"?(Url!=""||Secret!=""):Mode=="api"?Url!=(Agent==ClientKind.dsh?DshAdapter.Official:Agent==ClientKind.agy?Google:Official):!ValidUrl(Url))
             throw new Notice("请填写 HTTPS 接口根地址，可带端口和路径，不含密码、参数或片段。");
         if(Model==null||!Regex.IsMatch(Model,@"\A(?:[A-Za-z0-9][a-zA-Z0-9_.:/-]{0,119})?\z")||Suspicious(Model))
             throw new Notice("模型标识仅支持英文字母、数字和 . _ - / :，也可留空。");
         if(Note==null||Note.Length>160||Suspicious(Note)||Regex.IsMatch(Note,@"[\r\n]"))throw new Notice("请检查备注，勿包含敏感信息。");
-        if(Gemini)AntigravityAdapter.Validate(this);
-        if((Gemini?(!ModelList.Order.Contains(Effort)||(Effort!=""&&Model=="")):!Levels.Contains(Effort))||Window<0||Window>2147483647)
+        if(Agent==ClientKind.dsh){DshAdapter.Validate(this);return;}
+        if(Agent==ClientKind.agy)AntigravityAdapter.Validate(this);
+        if((Agent==ClientKind.agy?(!ModelList.Order.Contains(Effort)||(Effort!=""&&Model=="")):!Levels.Contains(Effort))||Window<0||Window>2147483647)
             throw new Notice("请检查推理强度及上下文窗口，留空使用默认值。");
     }
     public string Toml(bool fullAccess=true){
         Check();
-        if(Gemini)throw new Notice("Antigravity 不使用 Codex 配置。");
+        if(Agent!=ClientKind.codex)throw new Notice("仅 Codex 使用 TOML。");
         var b=new StringBuilder();
         b.AppendLine("# Managed by Codex Switch");
         b.AppendLine("project_root_markers = []");
-        if(fullAccess){
+        if(Workspace){
+            b.AppendLine("approval_policy = \"on-request\"");
+            b.AppendLine("sandbox_mode = \"workspace-write\"");
+        }else if(fullAccess){
             b.AppendLine("approval_policy = \"never\"");
             b.AppendLine("sandbox_mode = \"danger-full-access\"");
         }
@@ -63,7 +83,7 @@ public class Profile {
         if(Mode=="chat"){
             b.AppendLine("model_provider = \"openai\"");
             b.AppendLine("forced_login_method = \"chatgpt\"");
-            b.AppendLine("cli_auth_credentials_store = \"file\"");
+            b.AppendLine("cli_auth_credentials_store = \"keyring\"");
         } else {
             b.AppendLine("cli_auth_credentials_store = \"ephemeral\"");
             b.AppendLine("model_provider = \"csw_"+Id+"\"");
@@ -168,9 +188,10 @@ internal class Store {
         var c=Json.Deserialize<Catalog>(Utf.GetString(Reveal(File.ReadAllBytes(path),"catalog")));
         c.Check();return c;
     }
-    internal readonly bool Gemini;
-    internal Store(string root, MachineConfig orig,bool google=false){
-        Gemini=google;
+    internal readonly ClientKind Agent;
+    internal Preferences Options=new Preferences();
+    internal Store(string root, MachineConfig orig,ClientKind kind=ClientKind.codex){
+        Agent=kind;
         Root=Path.GetFullPath(root);
         string from=Path.GetFullPath(orig.Home).TrimEnd('\\')+"\\",dest=Root.TrimEnd('\\')+"\\";
         if(from.StartsWith(dest,StringComparison.OrdinalIgnoreCase)||dest.StartsWith(from,StringComparison.OrdinalIgnoreCase))
@@ -178,21 +199,28 @@ internal class Store {
         Make(Root);Make(Path.Combine(root,"homes"));Make(Path.Combine(root,"vault"));Make(Snapshots);
         if(File.Exists(Journal)){var pending=Read(Journal);Apply(pending,File.Exists(Index)?Read(Index):null);}
         if(File.Exists(Index))Data=Read(Index);
-        else Commit(Gemini?AntigravityAdapter.Seed():orig.Seed());
-        if(Data.Items.Any(x=>x.Gemini!=Gemini))throw new Notice("客户端目录不匹配。");
+        else Commit(kind==ClientKind.dsh?DshAdapter.Seed():kind==ClientKind.agy?AntigravityAdapter.Seed():orig.Seed());
+        if(Data.Items.Any(x=>x.Agent!=Agent))throw new Notice("客户端目录不匹配。");
     }
     internal Catalog Clone(){return Json.Deserialize<Catalog>(Json.Serialize(Data));}
-    static string Purpose(Profile p){return (p.Gemini?"agy|":"")+p.Id+"|"+p.Mode+"|"+p.Url+"|"+p.Secret;}
+    static string Purpose(Profile p){return (p.Agent==ClientKind.agy?"agy|":p.Agent==ClientKind.dsh?"dsh|":"")+p.Id+"|"+p.Mode+"|"+p.Url+"|"+p.Secret;}
     internal bool HasKey(Profile p){return p.Secret!=""&&File.Exists(KeyPath(p));}
     internal string GetKey(Profile p){
-        p.Check();if(p.Gemini!=Gemini)throw new Notice("密钥与客户端不匹配。");
+        p.Check();if(p.Agent!=Agent)throw new Notice("密钥与客户端不匹配。");
         if(!HasKey(p))throw new Notice("请先为此供应商单独保存 API Key。");
         Guard(KeyPath(p));
         var b=Reveal(File.ReadAllBytes(KeyPath(p)),Purpose(p));
         try{return Utf.GetString(b);}finally{Array.Clear(b,0,b.Length);}
     }
+    static bool ContainsKey(Profile p,string key){
+        return new[]{p.Url,p.Name,p.Model,p.Note,p.Provider,p.ProxyUrl}.Any(v=>v!=null&&v.Contains(key));
+    }
     internal void Save(Profile p,string input){
-        if(p.Gemini!=Gemini)throw new Notice("请为对应客户端单独添加供应商。");
+        if(p.Agent!=Agent)throw new Notice("请为对应客户端单独添加供应商。");
+        if(input==""&&p.Secret!=""&&HasKey(p)){
+            var source=Data.Items.SingleOrDefault(x=>x.Id==p.Id);
+            if(source!=null&&HasKey(source)&&ContainsKey(p,GetKey(source)))throw new Notice("请勿在配置字段中填写已保存的密钥。");
+        }
         if(p.Mode=="relay"&&(input.StartsWith("AIza")||input.StartsWith("sk-proj-")||input.StartsWith("sk-svcacct-")))
             throw new Notice("疑似官方密钥，禁止保存到中转站。");
         p.Check();
@@ -206,7 +234,7 @@ internal class Store {
         }else{p.Secret="";c.Items.Add(p);c.Active=p.Id;}
         c.Check();
         if(input!=""){
-            if(p.Mode=="chat"||!Regex.IsMatch(input,@"\A[!-~]{1,4096}\z")||p.Url.Contains(input)||p.Name.Contains(input)||p.Model.Contains(input)||p.Note.Contains(input))
+            if(p.Mode=="chat"||!Regex.IsMatch(input,@"\A[!-~]{1,4096}\z")||ContainsKey(p,input))
                 throw new Notice("密钥格式异常，或其他字段包含密钥。请检查输入。");
             p.Secret=Guid.NewGuid().ToString("N");
             byte[] bytes=Utf.GetBytes(input);
@@ -227,20 +255,44 @@ internal class Store {
         Commit(Read(path));
     }
     // Only non-routing sections generated by the CLI may follow our canonical prefix.
-    static bool TrustTail(string s){
+    internal static bool TrustTail(string s){
         string part="";
-        foreach(var l in s.Split('\n')){
-            var t=l.Trim();
-            if(t=="")continue;
-            if(Regex.IsMatch(t,@"^\[projects\.(?:'[^'\r\n]+'|""(?:[^""\\]|\\.)+"")\]$")){part="projects";continue;}
-            if(t=="[tui]"||t=="[windows]"||t=="[notice]"||t=="[features]"){part=t;continue;}
-            if(part=="projects"&&Regex.IsMatch(t,@"^trust_level\s*=\s*[""'](untrusted|trusted)[""']$"))continue;
-            if(part=="[tui]"&&Regex.IsMatch(t,@"^(screen_reader_detection_done|screen_reader|notifications|animations|show_tooltips)\s*=\s*(true|false)$"))continue;
-            if(part=="[windows]"&&Regex.IsMatch(t,@"^sandbox\s*=\s*[""'](elevated|unelevated)[""']$"))continue;
-            if(part=="[features]"&&Regex.IsMatch(t,@"^prefer_mxc\s*=\s*(true|false)$"))continue;
-            if(part=="[notice]"&&Regex.IsMatch(t,@"^hide_[a-z0-9_]+\s*=\s*(true|false)$"))continue;
-            return false;
-        }return true;
+        foreach(var line in s.Split('\n')){
+            string t=line.Trim();
+            if(t==""||t.StartsWith("#"))continue;
+            if(Regex.IsMatch(t,@"^\[projects\.(?:'[^'\r\n]+'|""(?:[^""\\]|\\.)+"")\]\s*(?:#.*)?$")){part="projects";continue;}
+            var section=Regex.Match(t,@"^\[(tui|windows|notice|features|history|analytics)\]\s*(?:#.*)?$");
+            if(section.Success){part=section.Groups[1].Value;continue;}
+            if(part=="")return false;
+            if(part=="windows"&&Regex.IsMatch(t,@"^sandbox\s*=\s*[""'](elevated|unelevated)[""']\s*(?:#.*)?$"))continue;
+            var m=Regex.Match(t,@"^([A-Za-z0-9_-]+)\s*=\s*(true|false|[+-]?\d+(?:\.\d+)?|'[^']*'|""(?:[^""\\]|\\.)*"")\s*(?:#.*)?$");
+            if(!m.Success||Regex.IsMatch(m.Groups[1].Value,@"(?i)(^|[_-])(providers?|url|endpoint|env|keys?|auth|token|credentials?|password|secret|approval|sandbox|command|shell|hooks?|exec|mcp|policy|permissions?|proxy|route)([_-]|$)|^model$"))return false;
+            if(Profile.Suspicious(m.Groups[2].Value))return false;
+        }
+        return true;
+    }
+    internal void Rebuild(Profile p){
+        if(Agent!=ClientKind.codex||File.Exists(Journal))throw new Notice("当前无法重建。");
+        var saved=Data.Items.Single(x=>x.Id==p.Id);
+        string target=Config(saved);
+        Guard(Path.Combine(Root,"homes"));Make(Home(saved));Guard(target);
+        if(File.Exists(target))Atomic(Path.Combine(Snapshots,DateTime.Now.ToString("yyyyMMdd-HHmmss-fffffff")+"-"+p.Id+".toml.dpapi"),
+            Protect(File.ReadAllBytes(target),"config/"+p.Id));
+        Atomic(target,Utf.GetBytes(saved.Toml()));
+        TrimSnapshots(Snapshots);
+    }
+    internal static void TrimSnapshots(string folder){
+        Trim(folder,"*",50);
+    }
+    internal static void Trim(string folder,string pattern,int keep){
+        try{
+            Guard(folder);
+            foreach(string file in Directory.GetFiles(folder,pattern)
+                    .Where(f=>pattern!="*"||Regex.IsMatch(Path.GetFileName(f),@"^\d{8}-\d{6}-\d{7}-(?:[a-f0-9]{6}\.dat|[a-f0-9]{32}\.toml\.dpapi)$"))
+                    .OrderByDescending(f=>Path.GetFileName(f),StringComparer.Ordinal).Skip(keep)){
+                try{Guard(file);File.Delete(file);}catch(IOException){}catch(UnauthorizedAccessException){}
+            }
+        }catch(IOException){}catch(UnauthorizedAccessException){}
     }
     internal string Verify(Profile p,Profile other){
         Guard(Path.Combine(Root,"homes"));Guard(Home(p));Guard(Config(p));
@@ -249,16 +301,18 @@ internal class Store {
             foreach(var a in new[]{p,other})if(a!=null){
                 var norm=t.Replace("\r\n","\n");
                 foreach(string candidate in new[]{a.Toml().Replace("\r\n","\n"),a.Toml(false).Replace("\r\n","\n")}){
-                    if(norm.StartsWith(candidate,StringComparison.Ordinal)&&TrustTail(norm.Substring(candidate.Length)))return norm.Substring(candidate.Length);
+                    foreach(string prefix in new[]{candidate,candidate.Replace("cli_auth_credentials_store = \"keyring\"","cli_auth_credentials_store = \"file\"")}){
+                        if(norm.StartsWith(prefix,StringComparison.Ordinal)&&TrustTail(norm.Substring(prefix.Length)))return norm.Substring(prefix.Length);
+                    }
                 }
             }
-        throw new Notice("托管的 config.toml 已被外部更改。为保护数据，已停止覆盖和启动。请将该文件移出隔离目录再重试。");
+        throw new Notice("托管的 config.toml 已被外部更改。为保护数据，已停止覆盖和启动。请在配置页选择「备份并重建」。");
     }
     void Commit(Catalog c){
         c.Check();
-        if(c.Items.Any(x=>x.Gemini!=Gemini))throw new Notice("快照所属客户端不符。");
+        if(c.Items.Any(x=>x.Agent!=Agent))throw new Notice("快照所属客户端不符。");
         if(File.Exists(Journal))throw new Notice("上次写入未完成，请重启管理器以继续恢复。");
-        if(!Gemini)foreach(var p in c.Items){
+        if(Agent==ClientKind.codex)foreach(var p in c.Items){
             var old=Data==null?null:Data.Items.FirstOrDefault(x=>x.Id==p.Id);
             if(old==null||old.Toml()!=p.Toml())Verify(old??p,null);
         }
@@ -269,8 +323,8 @@ internal class Store {
         Atomic(Journal,Encode(c));Apply(c,Data);
     }
     void Apply(Catalog next,Catalog old){
-        if(next.Items.Any(x=>x.Gemini!=Gemini))throw new Notice("待恢复数据所属客户端不符。");
-        if(!Gemini)foreach(var p in next.Items){
+        if(next.Items.Any(x=>x.Agent!=Agent))throw new Notice("待恢复数据所属客户端不符。");
+        if(Agent==ClientKind.codex)foreach(var p in next.Items){
             var prior=old==null?null:old.Items.FirstOrDefault(x=>x.Id==p.Id);
             if(prior!=null&&prior.Toml()==p.Toml()&&File.Exists(Config(p)))continue;
             string tail=Verify(p,prior);
@@ -282,12 +336,13 @@ internal class Store {
             }
             Atomic(Config(p),Utf.GetBytes(p.Toml()+tail));
         }
-        Atomic(Index,Encode(next));Data=next;File.Delete(Journal);
+        Atomic(Index,Encode(next));Data=Json.Deserialize<Catalog>(Json.Serialize(next));File.Delete(Journal);
+        TrimSnapshots(Snapshots);
     }
     internal void CheckLaunch(Profile p){
         if(File.Exists(Journal))throw new Notice("上次写入未完成，请重启管理器。");
-        if(p.Gemini!=Gemini)throw new Notice("客户端不匹配。");
-        if(Gemini){p.Check();return;}
+        if(p.Agent!=Agent)throw new Notice("客户端不匹配。");
+        p.Check();if(Agent!=ClientKind.codex)return;
         Verify(p,null);
         if(!File.Exists(Config(p)))throw new Notice("托管配置缺失，请重新保存。");
         string auth=Path.Combine(Home(p),"auth.json");Guard(auth);

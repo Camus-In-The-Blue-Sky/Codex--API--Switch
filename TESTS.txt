@@ -1,3 +1,4 @@
+run-6c05e5aaa0
 PASS 1 unwritable data root falls back to portable directory
 PASS 2 process CODEX_HOME overrides original home
 PASS 3 Aizex safe import
@@ -38,6 +39,7 @@ PASS 37 journal replay
 PASS 38 atomic replacement cleanup
 PASS 39 no plaintext fixtures in vault, TOML or snapshots
 PASS 40 original config untouched
+CLI 0.180.0-alpha.5.1 / desktop 26.1218.14179.0 / 未检测到官方扩展
 PASS 41 signed local CLI capability probe
 PASS 42 fresh account home remains signed out
 PASS 43 Codex features list chat
@@ -90,4 +92,75 @@ PASS 89 one-use local handoff without Hub fragment on browser command line
 PASS 90 Hub stop
 PASS 91 WPF gemini.png
 PASS 92 WPF dashboard.png
-TOTAL 92
+PASS 93 GUI UTF-8 prompt and reply over real anonymous pipes
+PASS 94 job owner launched a suspended child and exited
+PASS 95 Windows closes service child after owner process exit
+PASS 96 launcher started from isolated parent session
+PASS 97 new Codex login uses OS credential store
+PASS 98 adapter registry and capability flags
+PASS 99 legacy codex fixture lacks Client
+PASS 100 read legacy codex catalog and vault
+PASS 101 2.0 entropy codex
+PASS 102 2.0 snapshot rollback codex
+PASS 103 legacy agy fixture lacks Client
+PASS 104 read legacy agy catalog and vault
+PASS 105 2.0 entropy agy
+PASS 106 2.0 snapshot rollback agy
+PASS 107 upstream benign scalar keys
+PASS 108 guard managed routing model_provider='x'
+PASS 109 guard managed routing [model_providers.extra]
+PASS 110 guard managed routing [history.auth]
+PASS 111 guard managed routing command='a'
+PASS 112 guard managed routing [shell_environment_policy]
+PASS 113 guard managed routing base_url='a'
+PASS 114 guard managed routing env_key='a'
+PASS 115 guard managed routing approval_policy='never'
+PASS 116 guard managed routing sandbox_mode='danger-full-access'
+PASS 117 guard managed routing foo.command='a'
+PASS 118 guard managed routing '''
+PASS 119 tamper blocked before recovery
+PASS 120 managed header rebuilt
+PASS 121 workspace approval TOML and CLI
+PASS 122 signed CLI parses workspace permission profile
+PASS 123 restore unrestricted mode
+PASS 124 direct proxy isolation
+PASS 125 inherit proxies and CA
+PASS 126 per-provider custom proxy
+PASS 127 no credentials in proxy URLs
+PASS 128 sanitized export
+PASS 129 import assigns new identity
+PASS 130 wrong client import
+PASS 131 tray tooltip Unicode trimming
+PASS 132 recent projects, pin and encrypted preferences
+PASS 133 project backup retention
+PASS 134 snapshot retention
+PASS 135 mixed snapshot cap and unrelated files retained
+PASS 136 model response filtering
+PASS 137 real signed Codex bundled model list
+PASS 138 GUI CLI routing and agy permissions
+PASS 139 GUI stream JSON fixture
+PASS 140 DSH provider injection
+PASS 141 DSH requires model
+PASS 142 DSH independent DPAPI vault
+PASS 143 isolated DSH home and permissions
+PASS 144 no plaintext in YAML overlay
+PASS 145 existing DSH terminals retain their original patch
+PASS 146 DSH account has no injected key
+PASS 147 DeepSeek official API key variable
+PASS 148 DSH loopback only
+PASS 149 DeepSeek Authenticode publisher
+PASS 150 real DSH --version and --help 0.3.0-rc.5
+PASS 151 real DSH --dump-config composed relay
+PASS 152 real DSH headless terminal overlay
+PASS 153 DSH port collision rejected
+PASS 154 real DSH Web loopback startup with custom provider
+PASS 155 DSH Web one-use handoff and UI HTTP 200
+PASS 156 DSH Web Job close
+PASS 157 DSH vault, profiles and web logs contain no plaintext fixture
+PASS 158 WPF dsh.png
+PASS 159 WPF home-light.png
+PASS 160 WPF home-dark.png
+PASS 161 WPF home-narrow.png
+PASS 162 WPF environment.png
+PASS 163 WPF editor-menu.png
+TOTAL 163

@@ -9,6 +9,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.IO;
+using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -55,10 +56,11 @@ internal partial class AntigravityAdapter {
         return "--hub --hub-port "+port+" --settings \"{\\\"modelProvider\\\":\\\"\\\"}\"";
     }
     internal ProcessStartInfo Redirect(Profile p,string dir,int port){
-        if(!Session||!Publisher.Signed(Info.Cli,true))throw new Notice("请等待检测完成或检查 Google CLI 签名。");
+        if(!Session||!Publisher.Signed(Info.Cli,Kind))throw new Notice("请等待检测完成或检查 Google CLI 签名。");
         if(port==0?!Models:!Hub)throw new Notice("未检测到所需的 agy 功能，请使用终端。");
         if(port>0&&p.Mode!="chat")throw new Notice(HubUnsupported);
         var env=Prepare(p,dir,false);
+        // agy 1.6.7 rejects --dangerously-skip-permissions with --hub.
         var si=new ProcessStartInfo(Info.Cli,port==0?Arguments(p,true)+" models":HubArgs(p,port)){
             UseShellExecute=false,WorkingDirectory=dir,CreateNoWindow=true,RedirectStandardOutput=true,
             RedirectStandardError=true,RedirectStandardInput=true,StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8};
@@ -81,6 +83,10 @@ internal partial class AntigravityAdapter {
 }
 internal sealed class HubSession {
     Process child;
+    ServiceJob job;
+    internal int Pid {get{return Running?child.Id:0;}}
+    internal bool Web;
+    internal string ProfileId;
     string link;
     internal int Port;
     internal string Owner;
@@ -95,6 +101,7 @@ internal sealed class HubSession {
     }
     internal void Stop(){
         var p=child;child=null;link=null;
+        if(job!=null){job.Dispose();job=null;}
         if(p==null)return;
         try{if(!p.HasExited){p.Kill();p.WaitForExit(2000);}}catch{}finally{p.Dispose();}
     }
@@ -112,36 +119,64 @@ internal sealed class HubSession {
                     uint n;char[] chars=new char[15000];
                     try{
                         if(!ReadConsoleOutputCharacter(file,chars,(uint)chars.Length,0,out n))return null;
-                        return Extract(new string(chars,0,(int)n),port);
+                        string output=new string(chars,0,(int)n);
+                        return Extract(output,port);
                     }finally{Array.Clear(chars,0,chars.Length);}
                 }
             }finally{FreeConsole();}
         }
     }
+    // Electron's GUI subsystem does not reliably attach to a Win32 console.
+    // Drain both streams for the entire job, retaining only the validated loopback URL.
+    static void ReadWeb(AnonymousPipeServerStream pipe,int port,TaskCompletionSource<string> endpoint){
+        Task.Run(delegate{
+            try{
+                using(pipe)using(var reader=new StreamReader(pipe,Encoding.UTF8)){
+                    string line;
+                    while((line=reader.ReadLine())!=null){
+                        if(endpoint.Task.IsCompleted||line.Length>16384)continue;
+                        string url=DshAdapter.Extract(line,port);
+                        if(url!=null)endpoint.TrySetResult(url);
+                    }
+                }
+            }catch(IOException){}catch(ObjectDisposedException){}
+        });
+    }
     internal async Task Start(ProcessStartInfo si,int port,string owner){
-        if(Running)throw new Notice("已有 Hub 在运行，请先停止。");
+        if(Running)throw new Notice("已有服务在运行，请先停止。");
         Stop();
         if(System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(x=>x.Port==port))
             throw new Notice("端口已占用，请更换端口。");
         var env=new SortedDictionary<string,string>(StringComparer.OrdinalIgnoreCase);
         foreach(string k in si.EnvironmentVariables.Keys)env[k]=si.EnvironmentVariables[k];
-        int pid=Launch.ConsoleWindow(si.FileName,si.Arguments,si.WorkingDirectory,env,"AI Dev Switch Hub",true);
-        env.Clear();si.EnvironmentVariables.Clear();
-        var p=Process.GetProcessById(pid);child=p;Port=port;Owner=owner;
+        job=new ServiceJob();
+        Process p;
+        var endpoint=new TaskCompletionSource<string>();
+        AnonymousPipeServerStream pipe=null;
+        try{
+            if(Web)pipe=new AnonymousPipeServerStream(PipeDirection.In,HandleInheritability.Inheritable);
+            int pid=Launch.ConsoleWindow(si.FileName,si.Arguments,si.WorkingDirectory,env,"AI Dev Switch Web",true,job,pipe);
+            if(pipe!=null){
+                pipe.DisposeLocalCopyOfClientHandle();
+                ReadWeb(pipe,port,endpoint);pipe=null;
+            }
+            p=Process.GetProcessById(pid);child=p;Port=port;Owner=owner;
+        }catch{Stop();throw;}
+        finally{if(pipe!=null)pipe.Dispose();env.Clear();si.EnvironmentVariables.Clear();}
         try{
             for(int i=0;i<180;i++){
                 await Task.Delay(250);
                 if(child!=p)return;
                 if(p.HasExited)break;
-                var candidate=ReadOwnHub(p,port);
+                var candidate=Web?(endpoint.Task.IsCompleted?endpoint.Task.Result:null):ReadOwnHub(p,port);
                 if(candidate!=null){link=candidate;return;}
             }
-            throw new Notice("未收到带认证片段的本地 Hub 地址，已停止本次启动。可改用终端。");
+            throw new Notice(Web?"DSH Web 未报告本机地址，请检查版本或改用终端。":"未收到带认证片段的本地 Hub 地址，已停止本次启动。可改用终端。");
         }catch{if(child==p)Stop();throw;}
     }
     // Hand off once through loopback. The real fragment is never an argument to a browser process.
     internal async Task Open(Action<string> opener=null){
-        if(!Ready)throw new Notice("Hub 尚未就绪。");
+        if(!Ready)throw new Notice("服务尚未就绪。");
         var listener=new TcpListener(IPAddress.Loopback,0);listener.Start();
         try{
             var path="/"+Guid.NewGuid().ToString("N");
@@ -170,90 +205,6 @@ internal sealed class HubSession {
             }
             throw new Notice("默认浏览器未完成打开，请重试。");
         }finally{listener.Stop();}
-    }
-}
-internal partial class Shell {
-    readonly HubSession hub=new HubSession();
-    string portText="4400",chosenEffort="";
-    readonly Dictionary<string,ModelList> catalogs=new Dictionary<string,ModelList>();
-    static string Identity(Profile p){return p.Id+"|"+p.Url+"|"+p.Secret;}
-    internal void ModelPanel(StackPanel fields,Profile p){
-        string id=Identity(p);chosenEffort=p.Effort;
-        var effort=Btn("",delegate{});effort.Height=39;
-        var fetch=Btn("获取模型",delegate{});fetch.Height=39;fetch.IsEnabled=!adding;
-        var hint=Txt("获取当前供应商的 CLI 列表后选择等级，未知能力使用默认。",12,"Sub");
-        Action update=delegate{
-            ModelList list;bool known=catalogs.TryGetValue(id,out list);
-            var levels=known?list.Choices(model.Text.Trim()):new[]{""};
-            if(known&&!levels.Contains(chosenEffort))chosenEffort="";
-            effort.Content=(chosenEffort==""?"默认":chosenEffort)+"   ▾";
-            effort.IsEnabled=agy.Effort&&levels.Length>1;
-            if(known)hint.Text=effort.IsEnabled?"按 CLI 返回的模型变体显示等级，列表不代表已验证计费。":"未发现该模型的可选等级，使用客户端默认。";
-        };
-        model.TextChanged+=delegate{chosenEffort="";update();};update();
-        effort.Click+=delegate{
-            ModelList list;if(!catalogs.TryGetValue(id,out list))return;
-            var menu=new ContextMenu();
-            foreach(var val in list.Choices(model.Text.Trim())){
-                var mi=new MenuItem{Header=val==""?"默认":val,IsChecked=chosenEffort==val};
-                mi.Click+=delegate{chosenEffort=val;dirty=true;update();};menu.Items.Add(mi);
-            }
-            menu.PlacementTarget=effort;menu.Placement=PlacementMode.Bottom;menu.IsOpen=true;
-        };
-        fetch.Click+=async delegate{
-            if(key.Password.Length>0||url.Text.Trim()!=p.Url){Say("请先保存地址和密钥。",true);return;}
-            var snapshot=p.Copy();snapshot.Model=model.Text.Trim();snapshot.Effort="";
-            fetch.IsEnabled=false;fetch.Content="获取中…";
-            try{
-                var list=await Task.Run(()=>agy.Query(snapshot,cwd));
-                if(editing!=p||Page!=0||!Google)return;
-                catalogs[id]=list;update();
-                var menu=new ContextMenu{MaxHeight=360};
-                foreach(string value in list.Map.Keys){
-                    var mi=new MenuItem{Header=value};mi.Click+=delegate{model.Text=value;update();};menu.Items.Add(mi);
-                }
-                menu.PlacementTarget=fetch;menu.Placement=PlacementMode.Bottom;menu.IsOpen=true;
-                Say("agy models 返回 "+list.Map.Count+" 组模型。仅为 CLI 候选，不证明中转站可用或计费来源。");
-            }catch(Exception ex){if(editing==p)Say(ex is Notice?ex.Message:"未能读取模型，请使用终端 /model。",true);}
-            finally{fetch.IsEnabled=true;fetch.Content="获取模型";}
-        };
-        fields.Children.Add(Gap(Columns(Input("终端模型 ID",model),Columns(Input("推理等级",effort),Input("agy models",fetch)),1.2),0,10));
-        fields.Children.Add(Gap(hint,0,6));
-    }
-    internal UIElement HubPanel(Profile profile){
-        bool supported=profile.Mode=="chat";
-        var input=new TextBox{Text=portText,MaxLength=5,Width=76};
-        input.TextChanged+=delegate{portText=input.Text;};
-        var open=Btn(supported?(hub.Running?"重新打开":"启动 Hub"):"仅支持 Google 账号",delegate{});
-        var stop=Btn("停止",delegate{},"flat");
-        var headline=Txt("浏览器 Hub",16,"Ink",true);
-        Action refresh=delegate{
-            headline.Text=hub.Running?"Hub  ·  "+hub.Owner+"  /  "+hub.Port:"浏览器 Hub";
-            input.IsEnabled=supported&&!hub.Running;stop.IsEnabled=hub.Running;
-            if(supported){
-                open.Content=hub.Ready?"重新打开":hub.Running?"启动中…":"启动 Hub";open.IsEnabled=!hub.Running||hub.Ready;
-            }else{open.Content="仅支持 Google 账号";open.IsEnabled=false;}
-        };
-        stop.Click+=delegate{hub.Stop();refresh();Say("已停止由本工具启动的 Hub。");};
-        open.Click+=async delegate{
-            try{
-                if(!hub.Running){
-                    if(dirty)throw new Notice("请先保存供应商配置。");
-                    int port;if(!int.TryParse(portText,out port)||port<1||port>65535)throw new Notice("请输入 1–65535 之间的端口。");
-                    var p=Active.Copy();
-                    if(p.Mode!="chat")throw new Notice(AntigravityAdapter.HubUnsupported);
-                    var pending=hub.Start(agy.Redirect(p,cwd,port),port,p.Name);
-                    refresh();Say("等待 agy 输出本地访问地址…");
-                    await pending;
-                }
-                if(!hub.Ready)return;
-                await hub.Open();Say("已交给默认浏览器。Hub 的模型和实际计费请在网页中核对。");
-            }catch(Exception e){Say(e is Notice?e.Message:"Hub 未能打开，请检查端口或使用终端。",true);}
-            finally{refresh();if(Page==0&&Google&&!open.IsLoaded&&!dirty)Draw();}
-        };
-        refresh();
-        var tip=Txt(supported?"仅 Google 账号模式可在网页加载模型；Hub 不接受 --effort，实际计费未验证。":AntigravityAdapter.HubUnsupported,12,"Sub");tip.TextWrapping=TextWrapping.Wrap;
-        return Gap(Box(Col(Pair(headline,Row(Txt("端口",13,"Sub"),Gap(input,8,0,10),open,stop)),Gap(tip,0,7)),"Card",14),0,0,0,12);
     }
 }
 }

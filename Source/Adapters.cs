@@ -102,6 +102,18 @@ internal static class AntigravityPrivateProfile {
 }
 internal abstract class ClientAdapter {
     internal Store Store;
+    internal ClientKind Kind {get{return Store.Agent;}}
+    internal string Title {get{return Kind==ClientKind.codex?"Codex":Kind==ClientKind.agy?"Antigravity":"DSH";}}
+    internal virtual Features Capabilities {get{return Features.Terminal|Features.Desktop|Features.Models|Features.Account|Features.Reasoning|Features.Paths;}}
+    internal string CliPath {get{return Store.Options.Override(Kind);}}
+    internal string DesktopPath {get{return Store.Options.Override(Kind,true);}}
+    internal virtual void Desktop(string dir,bool isolated){
+        if(Kind==ClientKind.codex&&DesktopPath==""){Launch.Desktop(Info);return;}
+        string file=Info.DesktopFile;
+        if(!File.Exists(file)||!Publisher.Signed(file,Kind))throw new Notice("未检测到签名有效的桌面程序。");
+        var env=Platform.Clean("");env.Remove("CODEX_HOME");
+        Launch.ConsoleWindow(file,"",dir,env,Title);
+    }
     internal Installation Info=new Installation();
     internal Profile Current {get{return Store.Data.Items.First(x=>x.Id==Store.Data.Active);}}
     internal abstract void Detect(string probe);
@@ -110,15 +122,18 @@ internal abstract class ClientAdapter {
     internal void Save(Profile p,string key){Store.Save(p,key);}
 }
 internal class CodexAdapter:ClientAdapter {
+    internal override Features Capabilities {get{return base.Capabilities|Features.Context|Features.Chat;}}
     internal CodexAdapter(Store s){Store=s;}
-    internal override void Detect(string probe){var found=new Installation();found.Detect(probe);Info=found;}
+    internal override void Detect(string probe){var found=new Installation();found.Detect(probe,CliPath,DesktopPath);Info=found;}
     internal override int Start(string dir,bool login){return Launch.Start(Info,Store,Current,dir,login);}
 }
 internal partial class AntigravityAdapter:ClientAdapter {
     internal string Settings=Path.Combine(Platform.User,@".gemini\antigravity-cli\settings.json");
     internal string CacheRoot=Path.Combine(Platform.User,@".gemini\antigravity-cli\cache\marketplaces");
     internal string CacheRecovery="";
-    internal bool Session,Model;
+    internal bool Session,Model,SkipPermissions;
+    internal override Features Capabilities {get{return base.Capabilities|Features.Web|Features.Chat;}}
+    internal string Access {get{return SkipPermissions?" --dangerously-skip-permissions":"";}}
     internal AntigravityAdapter(Store s){Store=s;}
     internal static Catalog Seed(){
         var c=new Catalog();
@@ -133,16 +148,20 @@ internal partial class AntigravityAdapter:ClientAdapter {
         }
         Info=new Installation();Session=Model=Hub=Effort=Models=false;
         string app=Path.Combine(Platform.Local,@"Programs\antigravity\Antigravity.exe");
+        if(CliPath!="")list=new List<string>{CliPath};
+        if(DesktopPath!="")app=DesktopPath;
+        Info.DesktopFile=app;
         if(File.Exists(app))Info.Desktop=System.Diagnostics.FileVersionInfo.GetVersionInfo(app).ProductVersion;
         foreach(string path in list.Distinct(StringComparer.OrdinalIgnoreCase)){
             try{
-                if(!File.Exists(path)||!Publisher.Signed(path,true))continue;
+                if(!File.Exists(path)||!Publisher.Signed(path,Kind))continue;
                 int code;
                 string ver=Platform.RunReadOnly(path,"--version",probe,probe,out code).Trim();
                 if(code!=0||!Regex.IsMatch(ver,@"^\d+\.\d+\.\d+[-.\w]*$"))continue;
                 string h=Platform.RunReadOnly(path,"--help",probe,probe,out code);
                 if(code!=0)continue;
                 Info.Cli=path;Info.Version=ver;
+                SkipPermissions=h.Contains("--dangerously-skip-permissions");
                 Session=h.Contains("--settings")&&h.Contains("--no-server");
                 Model=h.Contains("--model ");Info.Login=Regex.IsMatch(h,@"(?m)^\s+login\s+");
                 Hub=h.Contains("--hub-port")&&h.Contains("--hub ");
@@ -154,7 +173,7 @@ internal partial class AntigravityAdapter:ClientAdapter {
         }
     }
     internal static void Validate(Profile p){
-        if(!p.Gemini||p.Window!=0||!Regex.IsMatch(p.Model,@"\A(?:[a-zA-Z0-9][a-zA-Z0-9._-]{0,119})?\z"))
+        if(p.Agent!=ClientKind.agy||p.Window!=0||!Regex.IsMatch(p.Model,@"\A(?:[a-zA-Z0-9][a-zA-Z0-9._-]{0,119})?\z"))
             throw new Notice("请填写纯模型 ID，不含网址、斜线或参数，或留空。");
         if(p.Mode=="relay"){
             string path=new Uri(p.Url).AbsolutePath.TrimEnd('/');
@@ -196,7 +215,7 @@ internal partial class AntigravityAdapter:ClientAdapter {
         InspectSettings(Settings,p.Mode=="chat");
         string key=p.Mode=="chat"?null:Store.GetKey(p);
         CacheRecovery="";
-        var env=Platform.Clean("");env.Remove("CODEX_HOME");
+        var env=NetworkPolicy.EnvironmentFor(Store,p);
         string cacheNote,reason;
         if(MarketplaceCache.TryEnsure(CacheRoot,out cacheNote,out reason))CacheRecovery=cacheNote;
         else if(p.Mode=="chat")throw new Notice(reason);
@@ -212,12 +231,12 @@ internal partial class AntigravityAdapter:ClientAdapter {
     }
     internal override int Start(string dir,bool login){
         var p=Current;
-        if(!Session||!Publisher.Signed(Info.Cli,true))throw new Notice("需要带 Google 签名且支持 --settings 和 --no-server 的 agy。");
+        if(!Session||!Publisher.Signed(Info.Cli,Kind))throw new Notice("需要带 Google 签名且支持 --settings 和 --no-server 的 agy。");
         if(p.Model!=""&&!Model)throw new Notice("当前版本不支持 --model。");
         var env=Prepare(p,dir,login);
         if(login&&!Info.Login)throw new Notice("当前版本未检测到登录命令。");
         if(!login&&p.Effort!=""&&!Effort)throw new Notice("此版本未检测到 --effort，请使用默认等级。");
-        return Launch.ConsoleWindow(Info.Cli,login?"login":Arguments(p),dir,env,"Antigravity · "+p.Name);
+        return Launch.ConsoleWindow(Info.Cli,login?"login":Arguments(p)+Access,dir,env,"Antigravity · "+p.Name);
     }
 }
 }

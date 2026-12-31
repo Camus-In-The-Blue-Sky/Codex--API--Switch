@@ -11,7 +11,7 @@ using System.Collections.Generic;
 using System.Threading;
 
 namespace CodexSwitch{
-internal static class Tests {
+internal static partial class Tests {
     [System.Runtime.InteropServices.DllImport("kernel32.dll")]static extern bool FreeConsole();
     static int count;
     static void Assert(bool ok,string name){
@@ -22,21 +22,50 @@ internal static class Tests {
         try{a();}catch(Notice){Assert(true,label);return;}
         Assert(false,label);
     }
-    static void Render(Shell s,string path,double scale=1){
+    static void Render(Shell s,string path,double scale=1,int width=1048,int height=742){
         var surface=(FrameworkElement)s.Content;
-        surface.Measure(new Size(1048,742));surface.Arrange(new Rect(0,0,1048,742));surface.UpdateLayout();
-        var bmp=new RenderTargetBitmap((int)(1048*scale),(int)(742*scale),96*scale,96*scale,PixelFormats.Pbgra32);bmp.Render(surface);
+        surface.Measure(new Size(width,height));surface.Arrange(new Rect(0,0,width,height));surface.UpdateLayout();
+        var bmp=new RenderTargetBitmap((int)(width*scale),(int)(height*scale),96*scale,96*scale,PixelFormats.Pbgra32);bmp.Render(surface);
         PngBitmapEncoder save=new PngBitmapEncoder();save.Frames.Add(BitmapFrame.Create(bmp));
         using(var w=File.Create(path))save.Save(w);
         Assert(new FileInfo(path).Length>8000,"WPF "+Path.GetFileName(path));
     }
     [STAThread] static int Main(string[] args){
+        if(args.Length==1&&args[0]=="--fake-chat"){
+            Console.InputEncoding=Store.Utf;Console.OutputEncoding=Store.Utf;
+            string text=Console.In.ReadToEnd();
+            if(!text.Contains("本地测试"))return 1;
+            Console.WriteLine("{\"type\":\"result\",\"result\":\"已收到\"}");return 0;
+        }
+        if(args.Length==1&&args[0]=="--job-worker"){
+            Thread.Sleep(15000);return 0;
+        }
+        if(args.Length==1&&args[0]=="--job-owner"){
+            string dir=Environment.CurrentDirectory;
+            var job=new ServiceJob();
+            var env=Platform.Clean(dir);
+            string exe=System.Reflection.Assembly.GetExecutingAssembly().Location;
+            int id=Launch.ConsoleWindow(exe,"--job-worker",dir,env,"test worker",true,job);
+            File.WriteAllText(Path.Combine(dir,"worker.pid"),id.ToString());
+            GC.KeepAlive(job);
+            // Exit with the job handle still open, as on abnormal launcher termination.
+            Environment.Exit(0);
+        }
         if(args.Length==1&&args[0]=="--child"){
             var dir=Environment.GetEnvironmentVariable("CODEX_HOME");
             if(Environment.GetEnvironmentVariable("OPENAI_API_KEY")!=null)return 2;
             if(Environment.GetEnvironmentVariables().Keys.Cast<string>().Count(n=>n.StartsWith("CSW_KEY_"))!=1)return 3;
             File.WriteAllText(Path.Combine(dir,"child.ok"),"ok");Thread.Sleep(400);return 0;
         }
+        if(args.Length==0&&!Console.IsOutputRedirected){
+            var launch=new ProcessStartInfo(System.Reflection.Assembly.GetExecutingAssembly().Location,"--suite"){
+                UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true};
+            using(var child=Process.Start(launch)){
+                string line;while((line=child.StandardOutput.ReadLine())!=null)Console.WriteLine(line);
+                child.WaitForExit();return child.ExitCode;
+            }
+        }
+        if(Environment.GetEnvironmentVariable("AI_SWITCH_HUB_TEST")==null)Environment.SetEnvironmentVariable("AI_SWITCH_HUB_TEST","1");
         try{
             Run();Console.WriteLine("TOTAL "+count);return 0;
         }catch(Exception e){Console.WriteLine(e.GetType().Name);if(e.GetType()==typeof(Exception)||e is Notice)Console.WriteLine(e.Message);
@@ -219,7 +248,7 @@ internal static class Tests {
         File.WriteAllText(ga.Settings,"{\"customModelsConfig\":{}}");Block(delegate{ga.Prepare(gapi,root,false);},"shared custom model conflict");
         File.WriteAllText(ga.Settings,shared);
         gs.Select(user.Id);gs.Undo(gs.Backups().First());
-        var restart=new Store(gs.Root,machine,true);
+        var restart=new Store(gs.Root,machine,ClientKind.agy);
         Assert(restart.Data.Active==relay.Id&&restart.GetKey(restart.Data.Items[2])==fake,"Gemini rollback and persistence");
         Assert(Directory.GetFiles(gs.Root,"*",SearchOption.AllDirectories).All(f=>!Encoding.UTF8.GetString(File.ReadAllBytes(f)).Contains(fake)),"Gemini storage plaintext check");
         ga.Detect(probe);
@@ -276,8 +305,9 @@ internal static class Tests {
                 Assert(!h.Running,"Hub stop");
             }
         }else Console.WriteLine("SKIP signed agy unavailable");
-        ui.Switch(true);Render(ui,Path.Combine(root,"gemini.png"),1.25);
+        ui.Switch(ClientKind.agy);Render(ui,Path.Combine(root,"gemini.png"),1.25);
         store.SetTheme(false);ui.Page=3;ui.Draw();Render(ui,Path.Combine(root,"dashboard.png"),1.5);
+        Extra(ui,root,probe,store,proxy,machine,ga);
         ui.Close();app.Shutdown();
     }
 }
