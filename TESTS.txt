@@ -4,87 +4,90 @@ PASS 3 Aizex safe import
 PASS 4 distinct homes
 PASS 5 no auth import
 PASS 6 official account only
-PASS 7 missing relay credential
-PASS 8 official endpoint pin
-PASS 9 reject unsafe URL
-PASS 10 reject unsafe URL
-PASS 11 reject unsafe URL
+PASS 7 all managed Codex profiles default to unsandboxed full access
+PASS 8 legacy managed configs remain launchable without losing full access
+PASS 9 Codex launches unsandboxed with no approvals while login stays separate
+PASS 10 missing relay credential
+PASS 11 official endpoint pin
 PASS 12 reject unsafe URL
 PASS 13 reject unsafe URL
-PASS 14 TOML injection
-PASS 15 DPAPI round trip
-PASS 16 reject silent key reuse after endpoint change
-PASS 17 DPAPI entropy binding
-PASS 18 relay environment allowlist
-PASS 19 official environments
-PASS 20 relay login blocked
-PASS 21 unexpected auth file
-PASS 22 project overlay
-PASS 23 extra relay
-PASS 24 non-destructive relay removal
-PASS 25 restore relay
-PASS 26 selection rollback
-PASS 27 model and credential version rollback
-PASS 28 reopen encrypted catalog
-PASS 29 external change blocked
-PASS 30 retain project trust
-PASS 31 preserve first-run CLI tables across relaunch and edits
-PASS 32 encrypted pre-write TOML
-PASS 33 reject injected provider after CLI tables
-PASS 34 journal replay
-PASS 35 atomic replacement cleanup
-PASS 36 no plaintext fixtures in vault, TOML or snapshots
-PASS 37 original config untouched
-PASS 38 signed local CLI capability probe
-PASS 39 fresh account home remains signed out
-PASS 40 Codex features list chat
-PASS 41 Codex features list api
-PASS 42 Codex features list relay
-PASS 43 Codex features list relay
-PASS 44 unsigned CLI rejected
-PASS 45 two native children with separate environments
-PASS 46 WPF light.png
-PASS 47 WPF dark.png
-PASS 48 WPF chat.png
-PASS 49 refresh auth file indicator after returning
-PASS 50 refresh indicator after sign-out
-PASS 51 WPF system.png
-PASS 52 WPF history.png
-PASS 53 Google account clean environment
-PASS 54 missing marketplace cache directory created
-PASS 55 per-session default Google account
-PASS 56 Gemini API official endpoint
-PASS 57 multiple Gemini providers
-PASS 58 relay endpoint and key isolation
-PASS 59 read-only marketplace cache self-heals
-PASS 60 healthy marketplace cache left untouched
-PASS 61 busy marketplace cache left for its owner
-PASS 62 relay uses writable private profile when shared cache is unavailable
-PASS 63 official account reports unavailable shared marketplace cache
-PASS 64 session-only models without secrets
-PASS 65 dynamic variant effort choices
-PASS 66 terminal model and effort flags
-PASS 67 Google account Hub flags only
-PASS 68 reject relay Hub before launch
-PASS 69 reject API-key Hub before launch
-PASS 70 reject out of range hub port
-PASS 71 loopback URL parser and wrong endpoint rejection
-PASS 72 reject wrong adapter
-PASS 73 reject relay login
-PASS 74 reject OpenAI chat protocol
-PASS 75 hide unsupported Gemini context
-PASS 76 reject model URI
-PASS 77 shared settings unchanged
-PASS 78 shared custom model conflict
-PASS 79 Gemini rollback and persistence
-PASS 80 Gemini storage plaintext check
-PASS 81 signed agy session capabilities
-PASS 82 Hub models effort flags present
-PASS 83 real agy models reads simulated session overlay
-PASS 84 real agy models works in private fallback profile
-PASS 85 real hidden Hub supplied a local authenticated URL
-PASS 86 one-use local handoff without Hub fragment on browser command line
-PASS 87 Hub stop
-PASS 88 WPF gemini.png
-PASS 89 WPF dashboard.png
-TOTAL 89
+PASS 14 reject unsafe URL
+PASS 15 reject unsafe URL
+PASS 16 reject unsafe URL
+PASS 17 TOML injection
+PASS 18 DPAPI round trip
+PASS 19 reject silent key reuse after endpoint change
+PASS 20 DPAPI entropy binding
+PASS 21 relay environment allowlist
+PASS 22 official environments
+PASS 23 relay login blocked
+PASS 24 unexpected auth file
+PASS 25 project overlay
+PASS 26 extra relay
+PASS 27 non-destructive relay removal
+PASS 28 restore relay
+PASS 29 selection rollback
+PASS 30 model and credential version rollback
+PASS 31 reopen encrypted catalog
+PASS 32 external change blocked
+PASS 33 retain project trust
+PASS 34 preserve first-run CLI tables across relaunch and edits
+PASS 35 encrypted pre-write TOML
+PASS 36 reject injected provider after CLI tables
+PASS 37 journal replay
+PASS 38 atomic replacement cleanup
+PASS 39 no plaintext fixtures in vault, TOML or snapshots
+PASS 40 original config untouched
+PASS 41 signed local CLI capability probe
+PASS 42 fresh account home remains signed out
+PASS 43 Codex features list chat
+PASS 44 Codex features list api
+PASS 45 Codex features list relay
+PASS 46 Codex features list relay
+PASS 47 unsigned CLI rejected
+PASS 48 two native children with separate environments
+PASS 49 WPF light.png
+PASS 50 WPF dark.png
+PASS 51 WPF chat.png
+PASS 52 refresh auth file indicator after returning
+PASS 53 refresh indicator after sign-out
+PASS 54 WPF system.png
+PASS 55 WPF history.png
+PASS 56 Google account clean environment
+PASS 57 missing marketplace cache directory created
+PASS 58 per-session default Google account
+PASS 59 Gemini API official endpoint
+PASS 60 multiple Gemini providers
+PASS 61 relay endpoint and key isolation
+PASS 62 read-only marketplace cache self-heals
+PASS 63 healthy marketplace cache left untouched
+PASS 64 busy marketplace cache left for its owner
+PASS 65 relay uses writable private profile when shared cache is unavailable
+PASS 66 official account reports unavailable shared marketplace cache
+PASS 67 session-only models without secrets
+PASS 68 dynamic variant effort choices
+PASS 69 terminal model and effort flags
+PASS 70 Google account Hub flags only
+PASS 71 reject relay Hub before launch
+PASS 72 reject API-key Hub before launch
+PASS 73 reject out of range hub port
+PASS 74 loopback URL parser and wrong endpoint rejection
+PASS 75 reject wrong adapter
+PASS 76 reject relay login
+PASS 77 reject OpenAI chat protocol
+PASS 78 hide unsupported Gemini context
+PASS 79 reject model URI
+PASS 80 shared settings unchanged
+PASS 81 shared custom model conflict
+PASS 82 Gemini rollback and persistence
+PASS 83 Gemini storage plaintext check
+PASS 84 signed agy session capabilities
+PASS 85 Hub models effort flags present
+PASS 86 real agy models reads simulated session overlay
+PASS 87 real agy models works in private fallback profile
+PASS 88 real hidden Hub supplied a local authenticated URL
+PASS 89 one-use local handoff without Hub fragment on browser command line
+PASS 90 Hub stop
+PASS 91 WPF gemini.png
+PASS 92 WPF dashboard.png
+TOTAL 92

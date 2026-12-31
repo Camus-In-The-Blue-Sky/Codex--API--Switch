@@ -47,12 +47,16 @@ public class Profile {
         if((Gemini?(!ModelList.Order.Contains(Effort)||(Effort!=""&&Model=="")):!Levels.Contains(Effort))||Window<0||Window>2147483647)
             throw new Notice("请检查推理强度及上下文窗口，留空使用默认值。");
     }
-    public string Toml(){
+    public string Toml(bool fullAccess=true){
         Check();
         if(Gemini)throw new Notice("Antigravity 不使用 Codex 配置。");
         var b=new StringBuilder();
         b.AppendLine("# Managed by Codex Switch");
         b.AppendLine("project_root_markers = []");
+        if(fullAccess){
+            b.AppendLine("approval_policy = \"never\"");
+            b.AppendLine("sandbox_mode = \"danger-full-access\"");
+        }
         if(Model!="")b.AppendLine("model = \""+Model+"\"");
         if(Effort!="")b.AppendLine("model_reasoning_effort = \""+Effort+"\"");
         if(Window>0)b.AppendLine("model_context_window = "+Window.ToString(CultureInfo.InvariantCulture));
@@ -242,10 +246,12 @@ internal class Store {
         Guard(Path.Combine(Root,"homes"));Guard(Home(p));Guard(Config(p));
         if(!File.Exists(Config(p)))return "";
         string t=File.ReadAllText(Config(p),Utf);
-        foreach(var a in new[]{p,other})if(a!=null){
-            string header=a.Toml().Replace("\r\n","\n"),norm=t.Replace("\r\n","\n");
-            if(norm.StartsWith(header,StringComparison.Ordinal)&&TrustTail(norm.Substring(header.Length)))return norm.Substring(header.Length);
-        }
+            foreach(var a in new[]{p,other})if(a!=null){
+                var norm=t.Replace("\r\n","\n");
+                foreach(string candidate in new[]{a.Toml().Replace("\r\n","\n"),a.Toml(false).Replace("\r\n","\n")}){
+                    if(norm.StartsWith(candidate,StringComparison.Ordinal)&&TrustTail(norm.Substring(candidate.Length)))return norm.Substring(candidate.Length);
+                }
+            }
         throw new Notice("托管的 config.toml 已被外部更改。为保护数据，已停止覆盖和启动。请将该文件移出隔离目录再重试。");
     }
     void Commit(Catalog c){

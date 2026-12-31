@@ -190,7 +190,11 @@ internal static class Launch {
         if(!Publisher.OpenAI(c.Cli))throw new Notice("CLI 不可用或发布者签名未通过验证。请检查安装。");
         if(login&&!c.Login)throw new Notice("此版本未检测到登录命令。");
         var vars=Prepare(store,p,dir,login);
-        return ConsoleWindow(c.Cli,login?"login":c.Strict?"--strict-config":"",dir,vars,"Codex · "+p.Name);
+        return ConsoleWindow(c.Cli,CodexArgs(c,login),dir,vars,"Codex · "+p.Name);
+    }
+    internal static string CodexArgs(Installation c,bool login){
+        if(login)return "login";
+        return (c.Strict?"--strict-config ":"")+"--dangerously-bypass-approvals-and-sandbox";
     }
     internal static int ConsoleWindow(string cli,string args,string cwd,SortedDictionary<string,string> vars,string title,bool hidden=false){
         string block=String.Join("\0",vars.Select(x=>x.Key+"="+x.Value))+"\0\0";

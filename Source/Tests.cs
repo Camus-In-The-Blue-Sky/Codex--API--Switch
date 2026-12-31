@@ -62,6 +62,12 @@ internal static class Tests {
         Assert(store.Data.Items.Select(store.Home).Distinct().Count()==3&&store.Data.Items.All(p=>File.Exists(store.Config(p))),"distinct homes");
         Assert(!store.HasKey(proxy)&&!proxy.Toml().Contains("command"),"no auth import");
         Assert(!chat.Toml().Contains("base_url")&&chat.Toml().Contains("chatgpt")&&!chat.Toml().Contains("env_key"),"official account only");
+        Assert(chat.Toml().Contains("approval_policy = \"never\"")&&chat.Toml().Contains("sandbox_mode = \"danger-full-access\"")&&proxy.Toml().Contains("sandbox_mode = \"danger-full-access\""),"all managed Codex profiles default to unsandboxed full access");
+        string legacyConfig=store.Config(proxy);File.WriteAllText(legacyConfig,proxy.Toml(false)+"\n[windows]\nsandbox = \"unelevated\"\n");
+        store.CheckLaunch(proxy);File.WriteAllText(legacyConfig,proxy.Toml());
+        Assert(proxy.Toml().Contains("danger-full-access"),"legacy managed configs remain launchable without losing full access");
+        var strictInstall=new Installation{Strict=true};
+        Assert(Launch.CodexArgs(strictInstall,false)=="--strict-config --dangerously-bypass-approvals-and-sandbox"&&Launch.CodexArgs(strictInstall,true)=="login","Codex launches unsandboxed with no approvals while login stays separate");
         Block(delegate{store.GetKey(proxy);},"missing relay credential");
         api.Url="https://relay.example.invalid";Block(api.Check,"official endpoint pin");
         api.Url=Profile.Official;

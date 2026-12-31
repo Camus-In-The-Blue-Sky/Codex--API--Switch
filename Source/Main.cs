@@ -16,8 +16,8 @@ using Forms=System.Windows.Forms;
 
 [assembly:AssemblyTitle("AI Dev Switch")]
 [assembly:AssemblyDescription("Codex 本地供应商配置管理器")]
-[assembly:AssemblyVersion("2.0.5.0")]
-[assembly:AssemblyInformationalVersion("2.0.5-restricted-write")]
+[assembly:AssemblyVersion("2.0.6.0")]
+[assembly:AssemblyInformationalVersion("2.0.6-codex-full-access")]
 
 namespace CodexSwitch {
 internal static class Program {
